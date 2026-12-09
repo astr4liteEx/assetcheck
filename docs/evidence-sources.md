@@ -69,5 +69,6 @@ they are not lifecycle evidence.
 - The adapters do not choose between sources. `Collect` passes all evidence on
   and the judge's disagreement rule decides when action must be `review`.
 
-No prompt, product alias or write is part of this package. Those belong to
-7.3 and 7.4.
+No prompt, product alias or write is part of this package. `resolve` owns the
+questions and `check` owns process-backed lookups; both live above this
+interface. Product aliases move to kb in 7.4, not here.
