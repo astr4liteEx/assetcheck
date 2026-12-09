@@ -1,0 +1,20 @@
+{
+  "kind": "kb-lifecycle-answer",
+  "schema_version": 1,
+  "id": "subject",
+  "outcome": "matched",
+  "product": {"id": "example-os", "name": "Example OS"},
+  "release": {
+    "id": "11",
+    "label": "11",
+    "supplied_version": "11.6",
+    "evidence": {
+      "eolFrom": "2026-08-31",
+      "eoesFrom": "2031-06-30",
+      "isEol": true,
+      "latest": {"name": "11.11"}
+    }
+  },
+  "labels": {"eol": "general support", "eoes": "extended support"},
+  "source": {"name": "invented-date-source", "fetched_at": "2026-12-08"}
+}

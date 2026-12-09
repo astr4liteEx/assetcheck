@@ -1,0 +1,11 @@
+{
+  "kind": "kb-lifecycle-answer",
+  "schema_version": 1,
+  "id": "subject",
+  "outcome": "ambiguous",
+  "candidates": [
+    {"product": {"id": "example-os", "name": "Example OS"}, "release": "11-23h2-w", "label": "workstation"},
+    {"product": {"id": "example-os", "name": "Example OS"}, "release": "11-23h2-e", "label": "enterprise"}
+  ],
+  "source": {"name": "invented-date-source", "fetched_at": "2026-12-08"}
+}

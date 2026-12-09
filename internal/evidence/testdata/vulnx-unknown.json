@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "input": "cpe:/a:example:reader:1.4.0",
+      "status": "clean",
+      "seen": "none",
+      "advisories": 0,
+      "advisory_rows_total": 0,
+      "fixed_version": ""
+    }
+  ]
+}

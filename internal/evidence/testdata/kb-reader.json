@@ -1,0 +1,18 @@
+{
+  "kind": "kb-lifecycle-answer",
+  "schema_version": 1,
+  "id": "subject",
+  "outcome": "matched",
+  "product": {"id": "example-reader", "name": "Example Reader"},
+  "release": {
+    "id": "1.4",
+    "label": "1.4",
+    "supplied_version": "1.4.0.0",
+    "evidence": {
+      "eolFrom": "2030-01-01",
+      "latest": {"name": "1.4.0.0"}
+    }
+  },
+  "labels": {"eol": "support"},
+  "source": {"name": "invented-date-source", "fetched_at": "2026-12-08"}
+}

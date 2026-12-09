@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "input": "cpe:/a:example:crypto:3.0.11",
+      "status": "affected",
+      "seen": "version",
+      "advisories": 4,
+      "advisory_rows_total": 4,
+      "fixed_version": "3.0.13"
+    }
+  ]
+}

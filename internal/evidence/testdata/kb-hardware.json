@@ -1,0 +1,16 @@
+{
+  "kind": "kb-lifecycle-answer",
+  "schema_version": 1,
+  "id": "subject",
+  "outcome": "matched",
+  "hardware": {
+    "product_id": "example-switch-2960",
+    "name": "Example Switch 2960",
+    "vendor_name": "Example Networks",
+    "status": "end_of_sale",
+    "end_of_sale": "2022-10-31",
+    "end_of_support": "2027-10-31",
+    "replacement": "Example Switch 9200"
+  },
+  "source": {"name": "invented-asset-source", "fetched_at": "2026-12-08"}
+}
