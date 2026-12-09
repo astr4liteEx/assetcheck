@@ -1,0 +1,4 @@
+/bin/
+/.tmp/
+*.out
+*.inventory.jsonl

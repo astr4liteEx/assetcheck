@@ -1,9 +1,10 @@
 # Evidence-to-verdict cases
 
-Status: prepared 2026-12-09 for step 7.1 under the phase-7 exception. This is
-the acceptance table for the later pure judge. It deliberately does **not**
-define the evidence interface or any Go/JSON type: those wait for the
-inventory stored model (step 6.2) and one evidence interface (step 7.2).
+Status: prepared 2026-12-09 for step 7.1 under the phase-7 exception, then
+implemented as the acceptance table for the pure judge. Every case is a test
+in `internal/judge/judge_test.go`, at the fixed evaluation date below. The
+table still does **not** define the evidence sources or CLI: steps 7.2 and 7.3
+add those around the judge.
 
 Grounding: `tools/cross-tool-plugins` snapshot commit `3005da9`, especially
 `internal/assetcycle/check_test.go` (`TestVerdicts`), `check.go`
@@ -122,7 +123,7 @@ escalated to `review`.
 ## Acceptance checks for the later judge
 
 - Case IDs are stable and each expected verdict is converted to a table-driven
-  test after steps 6.2 and 7.2 settle the stored model and evidence shape.
+  test in `internal/judge/judge_test.go`.
 - No case may prompt, read the inventory or contact a service. The judge's
   inputs are already-gathered evidence. The questions in D06 are answered by
   `resolve` (step 7.3), then the judge is rerun.
@@ -131,6 +132,6 @@ escalated to `review`.
   named.
 - The evaluation date is fixed in the tests so X03 and all EOL boundaries are
   reproducible.
-- Back-port provenance is part of the test input: the judge must be able to
-  tell a version-derived claim from a direct scanner observation. How that is
-  represented is deferred to 6.2/7.2.
+- Back-port provenance is part of the test input: `Lifecycle` and
+  `Vulnerabilities` are version-derived, while `Observation` is direct scanner
+  evidence. Step 7.2 must keep that distinction when it gathers evidence.

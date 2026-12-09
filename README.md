@@ -1,15 +1,24 @@
 # assetcycle
 
-This is the isolated worktree for step 7.1 of the tools rebuild. It has no
-implementation yet.
+`assetcycle` checks what a project's components are: outdated, unsupported or
+vulnerable, and what to do about it. It reads and writes `inventory` records;
+it never opens the inventory file itself.
+
+Step 7.1 implements the judging half as a pure function. Steps 7.2 and 7.3 add
+the evidence sources and the `resolve` and `check` commands.
 
 - [`docs/evidence-to-verdict-cases.md`](docs/evidence-to-verdict-cases.md) is
-  the prepared, implementation-independent acceptance table for judging
-  evidence.
-- The inventory stored model (step 6.2) and the evidence interface (step 7.2)
-  are unfinished. No evidence types, judging code or tests are defined here on
-  purpose; they wait for those prerequisites.
-- The table is grounded in the snapshot `tools/cross-tool-plugins`, commit
-  `3005da9`, and in the assetcycle section of `ecosystem-review.md`.
-- This repository and its docs use invented products and documentation
-  addresses only. It must never contain client inventories, scans or evidence.
+  the acceptance table: 29 cases covering the snapshot's verdicts, back-ported
+  fixes, extended support and sources that disagree.
+- [`internal/judge`](internal/judge/judge.go) takes a `record.Component` and
+  gathered `Evidence`, and returns a verdict. It asks nothing, reads nothing
+  and writes nothing.
+- [`scripts/check.sh`](scripts/check.sh) runs the case table check, format,
+  build, vet and tests.
+
+The judge does not define an evidence source or a command line yet. Step 7.2
+feeds scanner, kb and vulnx evidence into this function; step 7.3 makes
+`check` a filter and moves product questions to `resolve`.
+
+Fixtures and documentation use invented products only. Never commit client
+inventories, scans or evidence.
