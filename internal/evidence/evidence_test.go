@@ -551,3 +551,61 @@ func TestCollectMergesDeterministicallyAndReportsFailures(t *testing.T) {
 		t.Fatalf("collect is not deterministic:\n%#v\n%#v", result, again)
 	}
 }
+
+func TestQueryForIDKeepsSavedAnswers(t *testing.T) {
+	subject := withCPE(software("Example OS", "11"), "cpe:/o:example:os:11")
+	subject.ProductID = "example-os"
+	subject.Edition = "Enterprise"
+	subject.Release = "11-23h2-e"
+	query := evidence.QueryForID(subject, "q7")
+	if query.ID != "q7" || query.Product != "example-os" || query.Version != "11-23h2-e" || query.CPE != "cpe:/o:example:os:11" {
+		t.Fatalf("query = %#v", query)
+	}
+
+	hardware := hardware("Example Switch 2960")
+	hardware.ProductID = "HW-2960"
+	query = evidence.QueryForID(hardware, "q8")
+	if query.Type != "hardware" || query.Model != "HW-2960" || query.ID != "q8" {
+		t.Fatalf("hardware query = %#v", query)
+	}
+}
+
+func TestKBCandidateChoices(t *testing.T) {
+	choices, err := evidence.ParseCandidates(fixture(t, "kb-ambiguous.json"))
+	if err != nil {
+		t.Fatalf("ParseCandidates: %v", err)
+	}
+	if len(choices) != 2 {
+		t.Fatalf("choices = %#v", choices)
+	}
+	if choices[0].ProductID != "example-os" || choices[0].Release != "11-23h2-w" {
+		t.Errorf("first choice = %#v", choices[0])
+	}
+	if choices[0].Display() != "example-os/11-23h2-w" {
+		t.Errorf("display = %q", choices[0].Display())
+	}
+	if choices, err := evidence.ParseCandidates(fixture(t, "kb-supported.json")); err != nil || len(choices) != 0 {
+		t.Fatalf("matched answer produced choices %#v, %v", choices, err)
+	}
+	if _, err := evidence.ParseCandidates([]byte(`{`)); err == nil {
+		t.Fatal("unreadable answer was accepted")
+	}
+}
+
+func TestKBQueryOverrideKeepsTheID(t *testing.T) {
+	subject := software("Example Server", "8.5.62")
+	kb := evidence.KB{
+		Query: func(record.Component) evidence.KBQuery {
+			return evidence.QueryForID(subject, "batch-1")
+		},
+		Lookup: func(_ context.Context, got evidence.KBQuery) ([]byte, error) {
+			if got.ID != "batch-1" {
+				t.Errorf("query ID = %q, want batch-1", got.ID)
+			}
+			return fixture(t, "kb-supported.json"), nil
+		},
+	}
+	if _, err := kb.Gather(context.Background(), evidence.Request{Subject: subject}); err != nil {
+		t.Fatalf("Gather: %v", err)
+	}
+}

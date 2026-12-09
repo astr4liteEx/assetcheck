@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/astr4liteEx/chainkit/record"
 
@@ -25,7 +26,8 @@ type KBQuery struct {
 }
 
 // QueryFor builds the lifecycle question for one component. The ID is local to
-// this call; 7.3 must make it unique if it batches several components.
+// this call; a caller that batches several components uses QueryForID and
+// gives each question a unique ID.
 func QueryFor(subject record.Component) KBQuery {
 	query := KBQuery{ID: "subject", Type: "software"}
 	if subject.Type == record.ComponentHardware {
@@ -42,11 +44,34 @@ func QueryFor(subject record.Component) KBQuery {
 	return query
 }
 
+// QueryForID is QueryFor with the caller's ID. The component's saved answers
+// win over the scanner's values: a product ID replaces the scanner's product
+// name, and a saved release replaces the version.
+func QueryForID(subject record.Component, id string) KBQuery {
+	query := QueryFor(subject)
+	query.ID = id
+	if subject.Type == record.ComponentHardware {
+		if subject.ProductID != "" {
+			query.Model = subject.ProductID
+		}
+		return query
+	}
+	if subject.ProductID != "" {
+		query.Product = subject.ProductID
+	}
+	if subject.Release != "" {
+		query.Version = subject.Release
+	}
+	return query
+}
+
 // KB adapts kb's lifecycle answer. Lookup returns one kb-lifecycle-answer JSON
-// object; tests use an invented fixture and 7.3 wires the kb command. A nil
-// Lookup means kb was not asked.
+// object; tests use an invented fixture and the check command wires the kb
+// command. A nil Lookup means kb was not asked. Query, when set, replaces the
+// default question; a batched caller uses it to keep its own unique ID.
 type KB struct {
 	Lookup func(context.Context, KBQuery) ([]byte, error)
+	Query  func(record.Component) KBQuery
 }
 
 func (KB) Name() string { return "kb" }
@@ -55,7 +80,11 @@ func (kb KB) Gather(ctx context.Context, request Request) (judge.Evidence, error
 	if kb.Lookup == nil {
 		return judge.Evidence{}, nil
 	}
-	raw, err := kb.Lookup(ctx, QueryFor(request.Subject))
+	query := QueryFor(request.Subject)
+	if kb.Query != nil {
+		query = kb.Query(request.Subject)
+	}
+	raw, err := kb.Lookup(ctx, query)
 	if err != nil {
 		return judge.Evidence{}, err
 	}
@@ -254,4 +283,74 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// Candidate is one possible product or release kb offered for an ambiguous
+// question. Resolve asks the person to pick one and saves the product ID and
+// release on the component; the names are only for the question.
+type Candidate struct {
+	Product      string
+	ProductID    string
+	Release      string
+	Label        string
+	Hardware     bool
+	HardwareID   string
+	HardwareName string
+}
+
+// Display names one candidate as the person sees it.
+func (c Candidate) Display() string {
+	if c.Hardware {
+		if c.HardwareName != "" {
+			return strings.TrimSpace(c.HardwareID + " " + c.HardwareName)
+		}
+		return c.HardwareID
+	}
+	if c.ProductID == "" && c.Product == "" {
+		if c.Release != "" {
+			return c.Release
+		}
+		return c.Label
+	}
+	name := firstNonEmpty(c.ProductID, c.Product)
+	if c.Release != "" {
+		return name + "/" + c.Release
+	}
+	if c.Label != "" {
+		return name + " (" + c.Label + ")"
+	}
+	return name
+}
+
+// ParseCandidates returns the choices in one kb ambiguous answer, in kb's
+// order. It does not turn a matched, missing or failed answer into choices.
+func ParseCandidates(raw []byte) ([]Candidate, error) {
+	var answer kbAnswer
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return nil, fmt.Errorf("kb did not print a readable answer: %v", err)
+	}
+	if answer.Outcome != "ambiguous" {
+		return nil, nil
+	}
+	choices := make([]Candidate, 0, len(answer.Candidates))
+	for _, candidate := range answer.Candidates {
+		choice := Candidate{Release: candidate.Release, Label: candidate.Label}
+		if candidate.Product != nil {
+			choice.Product = candidate.Product.Name
+			choice.ProductID = candidate.Product.ID
+			if choice.Product == "" {
+				choice.Product = candidate.Product.ID
+			}
+		}
+		if candidate.Hardware != nil {
+			choice.Hardware = true
+			choice.HardwareID = candidate.Hardware.ProductID
+			choice.HardwareName = firstNonEmpty(candidate.Hardware.Name, candidate.Hardware.VendorName)
+		}
+		if choice.Display() == "" {
+			continue
+		}
+		choices = append(choices, choice)
+	}
+	return choices, nil
 }

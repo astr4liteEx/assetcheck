@@ -1,0 +1,276 @@
+package app_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/astr4liteEx/assetcycle/internal/app"
+	"github.com/astr4liteEx/assetcycle/internal/command"
+	"github.com/astr4liteEx/assetcycle/internal/prompt"
+)
+
+type scriptedPrompt struct {
+	choices   []int
+	answered  []bool
+	yes       []bool
+	questions []string
+}
+
+func (p *scriptedPrompt) Choose(question string, options []string) (int, bool, error) {
+	p.questions = append(p.questions, question+" | "+strings.Join(options, ", "))
+	if len(p.choices) == 0 {
+		return 0, false, errors.New("unexpected product question")
+	}
+	index := p.choices[0]
+	p.choices = p.choices[1:]
+	answered := true
+	if len(p.answered) > 0 {
+		answered = p.answered[0]
+		p.answered = p.answered[1:]
+	}
+	return index, answered, nil
+}
+
+func (p *scriptedPrompt) Yes(question string) (bool, error) {
+	p.questions = append(p.questions, question)
+	if len(p.yes) == 0 {
+		return false, errors.New("unexpected yes/no question")
+	}
+	answer := p.yes[0]
+	p.yes = p.yes[1:]
+	return answer, nil
+}
+
+var _ prompt.Prompter = (*scriptedPrompt)(nil)
+
+func runResolve(t *testing.T, input string, opts app.ResolveOptions) (string, string, int) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := app.Resolve(context.Background(), strings.NewReader(input), &stdout, &stderr, opts)
+	return stdout.String(), stderr.String(), code
+}
+
+func TestResolveFailsClearlyWithoutTTY(t *testing.T) {
+	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11"}` + "\n" + upstreamProblem
+	kb := fakeKB(t, ambiguousKB, nil)
+	opts := app.ResolveOptions{
+		KB: kb,
+		OpenPrompt: func() (prompt.Prompter, error) {
+			return nil, errors.New("no controlling terminal")
+		},
+	}
+	stdout, stderr, code := runResolve(t, input, opts)
+	if code != 1 {
+		t.Fatalf("exit = %d, want 1", code)
+	}
+	if !strings.Contains(stderr, "no terminal") {
+		t.Errorf("stderr does not explain the failure: %s", stderr)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 2 || lines[0]["kind"] != "problem" || lines[1]["kind"] != "problem" {
+		t.Fatalf("output = %#v, want upstream and own problems only", lines)
+	}
+	if lines[0]["command"] != "nessie" {
+		t.Errorf("upstream problem changed: %#v", lines[0])
+	}
+	if !strings.Contains(fmt.Sprint(lines[1]["message"]), "no terminal") {
+		t.Errorf("own problem = %#v", lines[1])
+	}
+}
+
+func TestResolveSavesChosenProduct(t *testing.T) {
+	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11"}`
+	script := &scriptedPrompt{choices: []int{1}}
+	stdout, _, code := runResolve(t, input, app.ResolveOptions{
+		KB:         fakeKB(t, ambiguousKB, nil),
+		OpenPrompt: func() (prompt.Prompter, error) { return script, nil },
+	})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if len(script.questions) != 1 || !strings.Contains(script.questions[0], "11-23h2-e") {
+		t.Errorf("questions = %#v", script.questions)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 1 || lines[0]["kind"] != "component" {
+		t.Fatalf("output = %#v", lines)
+	}
+	if lines[0]["product_id"] != "example-os" || lines[0]["release"] != "11-23h2-e" {
+		t.Errorf("saved answer = %#v", lines[0])
+	}
+}
+
+func TestResolveUsesSavedAnswersWithoutPrompting(t *testing.T) {
+	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11","product_id":"example-os","release":"11-23h2-e"}`
+	called := false
+	kb := &command.KB{Command: "fake-kb", Run: func(context.Context, string, []string, []byte) ([]byte, []byte, int, error) {
+		called = true
+		return nil, nil, 0, errors.New("kb must not be asked")
+	}}
+	stdout, _, code := runResolve(t, input, app.ResolveOptions{
+		KB: kb,
+		OpenPrompt: func() (prompt.Prompter, error) {
+			return nil, errors.New("must not prompt")
+		},
+	})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if called {
+		t.Error("resolve asked kb although the product was saved")
+	}
+	if !strings.Contains(stdout, `"product_id":"example-os"`) || !strings.Contains(stdout, `"release":"11-23h2-e"`) {
+		t.Errorf("output lost the saved answers: %s", stdout)
+	}
+}
+
+func TestResolveNarrowsByEditionWithoutAsking(t *testing.T) {
+	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11","edition":"Enterprise"}`
+	stdout, _, code := runResolve(t, input, app.ResolveOptions{
+		KB: fakeKB(t, ambiguousKB, nil),
+		OpenPrompt: func() (prompt.Prompter, error) {
+			return nil, errors.New("must not prompt")
+		},
+	})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if !strings.Contains(stdout, `"release":"11-23h2-e"`) {
+		t.Errorf("edition narrowing did not save the enterprise release: %s", stdout)
+	}
+}
+
+func TestResolveApprovesHardwareModel(t *testing.T) {
+	input := `{"kind":"component","schema_version":1,"type":"hardware","manufacturer":"Example Networks","model":"Example Switch 2960"}`
+	script := &scriptedPrompt{yes: []bool{true}}
+	seen := []string{}
+	stdout, _, code := runResolve(t, input, app.ResolveOptions{
+		KB:         fakeKB(t, matchedKB, &seen),
+		OpenPrompt: func() (prompt.Prompter, error) { return script, nil },
+	})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if len(script.questions) != 1 || !strings.Contains(script.questions[0], "Example Switch 2960") {
+		t.Errorf("questions = %#v", script.questions)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 1 || lines[0]["approved_model"] != "Example Switch 2960" {
+		t.Fatalf("approval was not saved: %#v", lines[0])
+	}
+	if len(seen) != 1 || !strings.HasSuffix(seen[0], "|Example Switch 2960") {
+		t.Errorf("kb query = %#v, want the approved model", seen)
+	}
+}
+
+func TestResolveDoesNotAskWithoutKB(t *testing.T) {
+	input := `{"kind":"component","schema_version":1,"type":"hardware","manufacturer":"Example Networks","model":"Example Switch 2960"}`
+	stdout, _, code := runResolve(t, input, app.ResolveOptions{
+		OpenPrompt: func() (prompt.Prompter, error) {
+			return nil, errors.New("must not prompt")
+		},
+	})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if strings.Contains(stdout, "approved_model") {
+		t.Errorf("a model was approved although kb was not asked: %s", stdout)
+	}
+}
+
+func TestResolveSingleCandidateSavesWithoutAsking(t *testing.T) {
+	single := func(id string) string {
+		return fmt.Sprintf(`{"kind":"kb-lifecycle-answer","schema_version":1,"id":%q,"outcome":"ambiguous","candidates":[{"product":{"id":"example-os","name":"Example OS"},"release":"11"}]}`, id)
+	}
+	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11"}`
+	stdout, _, code := runResolve(t, input, app.ResolveOptions{
+		KB: fakeKB(t, single, nil),
+		OpenPrompt: func() (prompt.Prompter, error) {
+			return nil, errors.New("must not prompt")
+		},
+	})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if !strings.Contains(stdout, `"product_id":"example-os"`) || !strings.Contains(stdout, `"release":"11"`) {
+		t.Errorf("single candidate was not saved: %s", stdout)
+	}
+}
+
+func TestResolveDeclinedChoiceLeavesTheComponentUnresolved(t *testing.T) {
+	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11"}`
+	script := &scriptedPrompt{choices: []int{0}, answered: []bool{false}}
+	stdout, _, code := runResolve(t, input, app.ResolveOptions{
+		KB:         fakeKB(t, ambiguousKB, nil),
+		OpenPrompt: func() (prompt.Prompter, error) { return script, nil },
+	})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if strings.Contains(stdout, `"product_id"`) {
+		t.Errorf("a declined choice was saved: %s", stdout)
+	}
+}
+
+func TestResolveKBQueryHasAUniqueID(t *testing.T) {
+	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11"}`
+	var query map[string]any
+	kb := &command.KB{Command: "fake-kb", Run: func(_ context.Context, _ string, _ []string, stdin []byte) ([]byte, []byte, int, error) {
+		if err := json.Unmarshal(bytes.SplitN(stdin, []byte("\n"), 2)[0], &query); err != nil {
+			t.Fatalf("query: %v", err)
+		}
+		return []byte(ambiguousKB("q1")), nil, 0, nil
+	}}
+	script := &scriptedPrompt{choices: []int{0}}
+	if _, _, code := runResolve(t, input, app.ResolveOptions{
+		KB:         kb,
+		OpenPrompt: func() (prompt.Prompter, error) { return script, nil },
+	}); code != 0 {
+		t.Fatalf("exit = %d", code)
+	}
+	if query["id"] != "q1" {
+		t.Errorf("query = %#v", query)
+	}
+}
+
+func TestResolvePassesObservationsAndProblems(t *testing.T) {
+	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11","product_id":"example-os","release":"11-23h2-e"}` + "\n" +
+		serverObservation + "\n" + upstreamProblem
+	stdout, _, code := runResolve(t, input, app.ResolveOptions{
+		OpenPrompt: func() (prompt.Prompter, error) {
+			return nil, errors.New("must not prompt")
+		},
+	})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 3 || lines[0]["kind"] != "component" || lines[1]["kind"] != "observation" || lines[2]["kind"] != "problem" {
+		t.Fatalf("output = %#v", lines)
+	}
+}
+
+func TestResolveReportsBadLinesAndStillResolvesTheRest(t *testing.T) {
+	input := "not json\n" +
+		`{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11","product_id":"example-os","release":"11-23h2-e"}`
+	stdout, _, code := runResolve(t, input, app.ResolveOptions{
+		OpenPrompt: func() (prompt.Prompter, error) {
+			return nil, errors.New("must not prompt")
+		},
+	})
+	if code != 1 {
+		t.Fatalf("exit = %d, want 1", code)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 2 || lines[0]["kind"] != "component" || lines[1]["kind"] != "problem" {
+		t.Fatalf("output = %#v", lines)
+	}
+	if !strings.Contains(fmt.Sprint(lines[1]["message"]), "not a record") {
+		t.Errorf("problem = %#v", lines[1])
+	}
+}

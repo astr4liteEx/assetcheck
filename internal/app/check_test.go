@@ -1,0 +1,294 @@
+package app_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/astr4liteEx/assetcycle/internal/app"
+	"github.com/astr4liteEx/assetcycle/internal/command"
+)
+
+var fixedNow = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+
+const serverComponent = `{"kind":"component","schema_version":1,"type":"software","product":"Example Server","version":"8.5.62","hostname":"web01.example.test"}`
+const serverObservation = `{"kind":"observation","schema_version":1,"scanner":"nessus","check_id":"100003","title":"Example Server missing update","target":{"host":"web01.example.test"},"product":{"name":"Example Server","version":"8.5.62","fixed_version":"8.5.63"}}`
+const upstreamProblem = `{"kind":"problem","schema_version":1,"line":9,"rule":"upstream","level":"error","message":"earlier failed","command":"nessie"}`
+
+func runCheck(t *testing.T, input string, opts app.CheckOptions) (string, string, int) {
+	t.Helper()
+	opts.Now = fixedNow
+	var stdout, stderr bytes.Buffer
+	code := app.Check(context.Background(), strings.NewReader(input), &stdout, &stderr, opts)
+	return stdout.String(), stderr.String(), code
+}
+
+func output(t *testing.T, text string) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		var object map[string]any
+		if err := json.Unmarshal([]byte(line), &object); err != nil {
+			t.Fatalf("output line is not JSON: %v: %s", err, line)
+		}
+		out = append(out, object)
+	}
+	return out
+}
+
+func fakeKB(t *testing.T, answer func(id string) string, seen *[]string) *command.KB {
+	t.Helper()
+	return &command.KB{Command: "fake-kb", Run: func(_ context.Context, _ string, _ []string, stdin []byte) ([]byte, []byte, int, error) {
+		var out strings.Builder
+		for _, line := range strings.Split(strings.TrimSpace(string(stdin)), "\n") {
+			var query struct {
+				ID      string `json:"id"`
+				Product string `json:"product"`
+				Version string `json:"version"`
+				Model   string `json:"model"`
+			}
+			if err := json.Unmarshal([]byte(line), &query); err != nil {
+				t.Fatalf("query is not readable: %v: %s", err, line)
+			}
+			if seen != nil {
+				*seen = append(*seen, fmt.Sprintf("%s|%s|%s|%s", query.ID, query.Product, query.Version, query.Model))
+			}
+			if text := answer(query.ID); text != "" {
+				out.WriteString(text)
+				out.WriteByte('\n')
+			}
+		}
+		return []byte(out.String()), nil, 0, nil
+	}}
+}
+
+func matchedKB(id string) string {
+	return fmt.Sprintf(`{"kind":"kb-lifecycle-answer","schema_version":1,"id":%q,"outcome":"matched","product":{"id":"p","name":"Example Server"},"release":{"id":"8.5","evidence":{"eolFrom":"2030-01-01","latest":{"name":"8.5.63"}}}}`, id)
+}
+
+func ambiguousKB(id string) string {
+	return fmt.Sprintf(`{"kind":"kb-lifecycle-answer","schema_version":1,"id":%q,"outcome":"ambiguous","candidates":[{"product":{"id":"example-os","name":"Example OS"},"release":"11-23h2-w","label":"workstation"},{"product":{"id":"example-os","name":"Example OS"},"release":"11-23h2-e","label":"enterprise"}]}`, id)
+}
+
+func TestCheckNeverPromptsAndPassesUpstreamProblems(t *testing.T) {
+	stdout, stderr, code := runCheck(t, serverComponent+"\n"+serverObservation+"\n"+upstreamProblem+"\n", app.CheckOptions{})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0\nstderr: %s", code, stderr)
+	}
+	if stderr != "" {
+		t.Errorf("check wrote to stderr: %s", stderr)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 2 || lines[0]["kind"] != "assetcycle-assessment" || lines[1]["kind"] != "problem" {
+		t.Fatalf("output = %#v", lines)
+	}
+	if lines[1]["message"] != "earlier failed" || lines[1]["command"] != "nessie" {
+		t.Errorf("upstream problem changed: %#v", lines[1])
+	}
+	assessment := lines[0]
+	if assessment["outdated"] != "unknown" || assessment["unsupported"] != "unknown" || assessment["action"] != "update" {
+		t.Errorf("verdict = %#v", assessment)
+	}
+	reasons := fmt.Sprint(assessment["reasons"])
+	if !strings.Contains(reasons, "missing update") || !strings.Contains(reasons, "8.5.63") {
+		t.Errorf("reasons = %s", reasons)
+	}
+	if assessment["assessed_at"] != "2026-12-08T12:00:00Z" {
+		t.Errorf("assessed_at = %v", assessment["assessed_at"])
+	}
+}
+
+func TestCheckAmbiguousIsReviewAndDoesNotBlock(t *testing.T) {
+	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11"}`
+	stdout, _, code := runCheck(t, input, app.CheckOptions{KB: fakeKB(t, ambiguousKB, nil)})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 1 || lines[0]["action"] != "review" {
+		t.Fatalf("output = %#v", lines)
+	}
+	reasons := fmt.Sprint(lines[0]["reasons"])
+	if !strings.Contains(reasons, "does not prompt") || !strings.Contains(reasons, "resolve") {
+		t.Errorf("reasons = %s", reasons)
+	}
+}
+
+func TestCheckBatchesUniqueIDsAndUsesSavedAnswers(t *testing.T) {
+	var seen []string
+	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11","product_id":"example-os","release":"11-23h2-e"}` + "\n" +
+		serverComponent
+	opts := app.CheckOptions{KB: fakeKB(t, matchedKB, &seen)}
+	if _, _, code := runCheck(t, input, opts); code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if len(seen) != 2 {
+		t.Fatalf("queries = %#v, want two", seen)
+	}
+	if !strings.HasPrefix(seen[0], "q1|example-os|11-23h2-e|") {
+		t.Errorf("first query = %s, want saved product and release", seen[0])
+	}
+	if !strings.HasPrefix(seen[1], "q2|Example Server|8.5.62|") {
+		t.Errorf("second query = %s", seen[1])
+	}
+	ids := map[string]bool{}
+	for _, query := range seen {
+		id := strings.SplitN(query, "|", 2)[0]
+		if ids[id] {
+			t.Fatalf("duplicate query ID %s", id)
+		}
+		ids[id] = true
+	}
+}
+
+func TestCheckSourceProblemFailsItsOwnResultButKeepsAssessment(t *testing.T) {
+	component := `{"kind":"component","schema_version":1,"type":"software","product":"Example Reader","version":"1.4.0.0","cpe":"cpe:/a:example:reader:1.4.0"}`
+	vulnx := &command.Vulnx{Command: "fake-vulnx", Run: func(context.Context, string, []string, []byte) ([]byte, []byte, int, error) {
+		return nil, nil, 0, fmt.Errorf("exec: not found")
+	}}
+	stdout, _, code := runCheck(t, component, app.CheckOptions{Vulnx: vulnx})
+	if code != 1 {
+		t.Fatalf("exit = %d, want 1", code)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 2 || lines[0]["kind"] != "assetcycle-assessment" || lines[1]["kind"] != "problem" {
+		t.Fatalf("output = %#v", lines)
+	}
+	if lines[1]["level"] != "error" || !strings.Contains(fmt.Sprint(lines[1]["message"]), "vulnx") {
+		t.Errorf("problem = %#v", lines[1])
+	}
+}
+
+func TestCheckMalformedLineAndInventoryComponent(t *testing.T) {
+	input := "not json\n" +
+		`{"kind":"inventory-component","schema_version":1,"id":"C-001","type":"software","product":"Example Server","version":"8.5.62","identity":{"product":"Example Server","version":"8.5.63"}}`
+	stdout, _, code := runCheck(t, input, app.CheckOptions{})
+	if code != 1 {
+		t.Fatalf("exit = %d, want 1", code)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 2 || lines[0]["kind"] != "assetcycle-assessment" || lines[1]["kind"] != "problem" {
+		t.Fatalf("output = %#v", lines)
+	}
+	if lines[0]["subject_id"] != "C-001" {
+		t.Errorf("subject_id = %v", lines[0]["subject_id"])
+	}
+	subject, _ := lines[0]["subject"].(map[string]any)
+	if subject == nil || subject["version"] != "8.5.63" {
+		t.Errorf("subject did not use the computed identity: %#v", subject)
+	}
+	if lines[1]["line"] != float64(1) {
+		t.Errorf("problem line = %v", lines[1]["line"])
+	}
+}
+
+func TestCheckIsDeterministic(t *testing.T) {
+	input := serverComponent + "\n" + serverObservation + "\n" + upstreamProblem + "\n"
+	first, _, _ := runCheck(t, input, app.CheckOptions{KB: fakeKB(t, ambiguousKB, nil)})
+	for i := 0; i < 3; i++ {
+		again, _, _ := runCheck(t, input, app.CheckOptions{KB: fakeKB(t, ambiguousKB, nil)})
+		if again != first {
+			t.Fatalf("check is not deterministic:\n%s\n%s", first, again)
+		}
+	}
+}
+
+func TestCheckDoesNotAskVulnxWithoutTheFlag(t *testing.T) {
+	component := `{"kind":"component","schema_version":1,"type":"software","product":"Example Reader","version":"1.4.0.0","cpe":"cpe:/a:example:reader:1.4.0"}`
+	_, _, code := runCheck(t, component, app.CheckOptions{})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+}
+
+func TestCheckOnlyUpstreamProblemPassesAndExitsZero(t *testing.T) {
+	stdout, _, code := runCheck(t, upstreamProblem+"\n", app.CheckOptions{})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if stdout != upstreamProblem+"\n" {
+		t.Fatalf("output = %q, want the problem unchanged", stdout)
+	}
+}
+
+func TestCheckDoesNotSendUnapprovedHardware(t *testing.T) {
+	input := `{"kind":"component","schema_version":1,"type":"hardware","manufacturer":"Example Networks","model":"Example Switch 2960"}`
+	called := false
+	kb := &command.KB{Command: "fake-kb", Run: func(context.Context, string, []string, []byte) ([]byte, []byte, int, error) {
+		called = true
+		return nil, nil, 0, nil
+	}}
+	stdout, _, code := runCheck(t, input, app.CheckOptions{KB: kb})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if called {
+		t.Fatal("check sent an unapproved hardware model to kb")
+	}
+	lines := output(t, stdout)
+	if len(lines) != 2 || lines[0]["kind"] != "assetcycle-assessment" || lines[1]["kind"] != "problem" {
+		t.Fatalf("output = %#v", lines)
+	}
+	if lines[1]["level"] != "warning" || !strings.Contains(fmt.Sprint(lines[1]["message"]), "not approved") {
+		t.Errorf("warning = %#v", lines[1])
+	}
+}
+
+func TestCheckSendsApprovedHardware(t *testing.T) {
+	input := `{"kind":"component","schema_version":1,"type":"hardware","manufacturer":"Example Networks","model":"Example Switch 2960","approved_model":"Example Switch 2960"}`
+	seen := []string{}
+	if _, _, code := runCheck(t, input, app.CheckOptions{KB: fakeKB(t, matchedKB, &seen)}); code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if len(seen) != 1 || !strings.HasSuffix(seen[0], "|Example Switch 2960") {
+		t.Fatalf("queries = %#v", seen)
+	}
+}
+
+func TestCheckKBFailureIsALookupErrorNotAProblem(t *testing.T) {
+	kb := &command.KB{Command: "fake-kb", Run: func(context.Context, string, []string, []byte) ([]byte, []byte, int, error) {
+		return nil, nil, 0, fmt.Errorf("exec: not found")
+	}}
+	stdout, _, code := runCheck(t, serverComponent, app.CheckOptions{KB: kb})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0: the lookup failure is evidence, not check's failure", code)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 1 || lines[0]["kind"] != "assetcycle-assessment" {
+		t.Fatalf("output = %#v", lines)
+	}
+	if reasons := fmt.Sprint(lines[0]["reasons"]); !strings.Contains(reasons, "kb lookup failed") {
+		t.Errorf("reasons = %s", reasons)
+	}
+}
+
+func TestCheckUsesVulnxEvidence(t *testing.T) {
+	component := `{"kind":"component","schema_version":1,"type":"software","product":"Example Reader","version":"1.4.0.0","cpe":"cpe:/a:example:reader:1.4.0"}`
+	var asked []string
+	vulnx := &command.Vulnx{Command: "fake-vulnx", Run: func(_ context.Context, _ string, _ []string, stdin []byte) ([]byte, []byte, int, error) {
+		asked = strings.Fields(string(stdin))
+		return []byte(`{"items":[{"input":"cpe:/a:example:reader:1.4.0","status":"affected","seen":"version","advisories":3,"fixed_version":"2.0.0"}]}`), nil, 0, nil
+	}}
+	stdout, _, code := runCheck(t, component, app.CheckOptions{Vulnx: vulnx})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if len(asked) != 1 || asked[0] != "cpe:/a:example:reader:1.4.0" {
+		t.Fatalf("asked = %#v", asked)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 1 || lines[0]["action"] != "upgrade" {
+		t.Fatalf("output = %#v", lines[0])
+	}
+	reasons := fmt.Sprint(lines[0]["reasons"])
+	if !strings.Contains(reasons, "3 matching CVEs") || !strings.Contains(reasons, "2.0.0") {
+		t.Errorf("reasons = %s", reasons)
+	}
+}

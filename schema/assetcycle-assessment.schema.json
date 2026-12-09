@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/astr4liteEx/assetcycle/schema/assetcycle-assessment.schema.json",
+  "title": "assetcycle assessment",
+  "description": "One judge verdict about one exact component identity, as check emits it.",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "const": "assetcycle-assessment"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "subject_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "subject": {
+      "type": "object",
+      "description": "The shared component that was judged, including its exact identity.",
+      "properties": {
+        "kind": {
+          "const": "component"
+        },
+        "schema_version": {
+          "const": 1
+        },
+        "type": {
+          "enum": ["os", "hardware", "software"]
+        }
+      },
+      "required": ["kind", "schema_version", "type"],
+      "additionalProperties": true
+    },
+    "outdated": {
+      "enum": ["yes", "no", "unknown"]
+    },
+    "unsupported": {
+      "enum": ["yes", "no", "unless-extended", "unknown"]
+    },
+    "action": {
+      "enum": ["replace", "upgrade", "update", "review", "none"]
+    },
+    "latest": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "assessed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "kind",
+    "schema_version",
+    "subject",
+    "outdated",
+    "unsupported",
+    "action",
+    "reasons",
+    "assessed_at"
+  ],
+  "additionalProperties": false
+}

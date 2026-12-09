@@ -1,0 +1,235 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/astr4liteEx/chainkit/record"
+
+	"github.com/astr4liteEx/assetcycle/internal/assessment"
+	"github.com/astr4liteEx/assetcycle/internal/command"
+	"github.com/astr4liteEx/assetcycle/internal/evidence"
+	"github.com/astr4liteEx/assetcycle/internal/judge"
+)
+
+// CheckOptions is what a check invocation was given. A nil source means it
+// was not asked; check never prompts and never contacts a service on its own.
+type CheckOptions struct {
+	Now   time.Time
+	KB    *command.KB
+	Vulnx *command.Vulnx
+}
+
+// Check reads components and observations, judges every component and writes
+// one assessment for each. Other kinds pass through unchanged, and every
+// upstream problem is passed through without changing the exit status. The
+// exit status is 1 only when check found a problem of its own.
+func Check(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts CheckOptions) int {
+	items := readAll(stdin, "-")
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+
+	subjects := make([]subject, 0)
+	subjectItem := make([]int, 0)
+	for i, it := range items {
+		if it.subject != nil {
+			subjects = append(subjects, *it.subject)
+			subjectItem = append(subjectItem, i)
+		}
+	}
+	observations := observationsByProduct(items)
+
+	var own []record.Problem
+	for _, it := range items {
+		if it.problem != nil {
+			own = append(own, *it.problem)
+		}
+	}
+
+	kbQueries, kbBySubject := planKB(subjects, opts.KB != nil)
+	kbAnswers, kbErr := map[string]command.KBAnswer{}, error(nil)
+	if opts.KB != nil && len(kbQueries) > 0 {
+		kbAnswers, kbErr = opts.KB.Ask(ctx, kbQueries)
+	}
+
+	vulnxCPEs, vulnxEligible := planVulnx(subjects)
+	vulnxItems := map[string]command.VulnxItem{}
+	vulnxReady := opts.Vulnx != nil
+	if opts.Vulnx != nil && len(vulnxCPEs) > 0 {
+		items, err := opts.Vulnx.Scan(ctx, vulnxCPEs)
+		if err != nil {
+			own = append(own, *problem("-", 0, "source", "%v", err))
+			vulnxReady = false
+		} else {
+			vulnxItems = items
+		}
+	}
+
+	assessments := make([]assessment.Assessment, len(subjects))
+	for i, component := range subjects {
+		request := evidence.Request{
+			Subject:      component.component,
+			Observations: relatedObservations(observations, component.component),
+		}
+		sources := []evidence.Source{evidence.Scanner{}}
+		if query, ok := kbBySubject[i]; ok {
+			id := query.ID
+			sources = append(sources, evidence.KB{
+				Lookup: func(context.Context, evidence.KBQuery) ([]byte, error) {
+					if kbErr != nil {
+						return nil, kbErr
+					}
+					answer, ok := kbAnswers[id]
+					if !ok || answer.Err != "" {
+						if answer.Err != "" {
+							return nil, errors.New(answer.Err)
+						}
+						return nil, errors.New("kb gave no answer")
+					}
+					return answer.Raw, nil
+				},
+				Query: func(record.Component) evidence.KBQuery { return query },
+			})
+		} else if opts.KB != nil && needsModelApproval(component.component) {
+			own = append(own, warning("-", 0, "resolve",
+				"the hardware model %q was not approved for a kb lookup; resolve can save the approval", component.component.Model))
+		}
+		if vulnxReady && vulnxEligible[i] {
+			cpe := component.component.CPE
+			sources = append(sources, evidence.Vulnx{
+				Scan: func(context.Context, []string) ([]byte, error) {
+					item, ok := vulnxItems[cpe]
+					if !ok {
+						return nil, errors.New("vulnx did not report on it")
+					}
+					return command.ReportFor(item)
+				},
+			})
+		}
+		result := evidence.Collect(ctx, request, sources...)
+		for _, sourceProblem := range result.Problems {
+			own = append(own, *problem("-", 0, "source", "%s: %s", sourceProblem.Source, sourceProblem.Message))
+		}
+		verdict := judge.Judge(component.component, result.Evidence, now)
+		assessments[i] = assessment.Assessment{
+			Kind: assessment.Kind, SchemaVersion: assessment.SchemaVersion,
+			SubjectID: component.id, Subject: component.component,
+			Outdated: verdict.Outdated, Unsupported: verdict.Unsupported,
+			Action: verdict.Action, Latest: verdict.Latest, Reasons: verdict.Reasons,
+			AssessedAt: now.UTC().Format(time.RFC3339),
+		}
+	}
+
+	next := 0
+	failed := false
+	for _, it := range items {
+		switch {
+		case it.subject != nil:
+			if err := record.Emit(stdout, assessments[next]); err != nil {
+				fmt.Fprintf(stderr, "assetcycle: write assessment: %v\n", err)
+				return 1
+			}
+			next++
+		case it.observation != nil:
+			// The scanner sighting is evidence; it is not echoed back.
+		case it.raw != nil:
+			if err := emitRaw(stdout, it.raw); err != nil {
+				fmt.Fprintf(stderr, "assetcycle: write record: %v\n", err)
+				return 1
+			}
+		}
+	}
+	for _, p := range own {
+		if err := record.Emit(stdout, p); err != nil {
+			fmt.Fprintf(stderr, "assetcycle: write problem: %v\n", err)
+			return 1
+		}
+		reportProblem(stderr, p)
+		if p.Level == record.Error {
+			failed = true
+		}
+	}
+	if failed {
+		return 1
+	}
+	return 0
+}
+
+// planKB builds one unique question for every component whose saved answers
+// and identity make a lookup possible. Hardware without an approved model is
+// left out: check must not send it without resolve's answer.
+func planKB(subjects []subject, asked bool) ([]evidence.KBQuery, map[int]evidence.KBQuery) {
+	if !asked {
+		return nil, nil
+	}
+	var queries []evidence.KBQuery
+	bySubject := map[int]evidence.KBQuery{}
+	for i, component := range subjects {
+		if !lookupable(component.component) {
+			continue
+		}
+		query := evidence.QueryForID(component.component, fmt.Sprintf("q%d", len(queries)+1))
+		queries = append(queries, query)
+		bySubject[i] = query
+	}
+	return queries, bySubject
+}
+
+// lookupable says whether a component has something specific enough to ask
+// kb about. A hardware model must be approved first.
+func lookupable(component record.Component) bool {
+	if component.Type == record.ComponentHardware {
+		if component.ProductID != "" {
+			return true
+		}
+		return component.Model != "" && extraString(component.Extra, "approved_model") == component.Model
+	}
+	if component.Product == "" && component.ProductID == "" && component.CPE == "" {
+		return false
+	}
+	return component.Version != "" || component.Release != "" || component.Build != ""
+}
+
+func needsModelApproval(component record.Component) bool {
+	return component.Type == record.ComponentHardware && component.ProductID == "" &&
+		component.Model != "" && extraString(component.Extra, "approved_model") != component.Model
+}
+
+// planVulnx lists the CPEs vulnx can scan: a software component with both a
+// CPE and the version the report must match.
+func planVulnx(subjects []subject) ([]string, []bool) {
+	eligible := make([]bool, len(subjects))
+	var cpes []string
+	for i, component := range subjects {
+		if component.component.Type == record.ComponentHardware ||
+			component.component.CPE == "" || component.component.Version == "" {
+			continue
+		}
+		eligible[i] = true
+		cpes = append(cpes, component.component.CPE)
+	}
+	return cpes, eligible
+}
+
+func reportProblem(w io.Writer, p record.Problem) {
+	where := ""
+	if p.Path != "" {
+		where = p.Path
+		if p.Line > 0 {
+			where = fmt.Sprintf("%s:%d", p.Path, p.Line)
+		}
+		where += ": "
+	}
+	fmt.Fprintf(w, "assetcycle: %s%s\n", where, p.Message)
+}
+
+func warning(path string, line int, rule, format string, args ...any) record.Problem {
+	p := problem(path, line, rule, format, args...)
+	p.Level = record.Warning
+	return *p
+}
