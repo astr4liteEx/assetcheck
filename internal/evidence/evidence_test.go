@@ -344,7 +344,7 @@ func TestKBFailuresAreLookupErrorsOnly(t *testing.T) {
 
 func TestVulnxMatchCleanAndNoFix(t *testing.T) {
 	subject := withCPE(software("Example Reader", "1.4.0.0"), "cpe:/a:example:reader:1.4.0")
-	query := evidence.KBQuery{ID: "subject", Type: "software", Product: "Example Reader", CPE: "cpe:/a:example:reader:1.4.0", Version: "1.4.0.0"}
+	query := evidence.KBQuery{ID: "subject", Type: "software", CPE: "cpe:/a:example:reader:1.4.0", Version: "1.4.0.0"}
 	kb := kbLookup(t, "kb-reader.json", query)
 
 	result := evidence.Collect(context.Background(), evidence.Request{Subject: subject}, kb, vulnxScan(t, "vulnx-match.json", "cpe:/a:example:reader:1.4.0"))
@@ -419,7 +419,7 @@ func TestVulnxMissingReportIsAProblem(t *testing.T) {
 
 func TestBackPortingSuppressesDerivedButNotDirectEvidence(t *testing.T) {
 	subject := withCPE(backported(software("Example Crypto", "3.0.11")), "cpe:/a:example:crypto:3.0.11")
-	query := evidence.KBQuery{ID: "subject", Type: "software", Product: "Example Crypto", CPE: "cpe:/a:example:crypto:3.0.11", Version: "3.0.11"}
+	query := evidence.KBQuery{ID: "subject", Type: "software", CPE: "cpe:/a:example:crypto:3.0.11", Version: "3.0.11"}
 	all := observations(t)
 	request := evidence.Request{Subject: subject, Observations: observationsFor(all, "Example Crypto")}
 	kb := kbLookup(t, "kb-crypto.json", query)
@@ -496,7 +496,7 @@ func TestAdaptersAreDeterministic(t *testing.T) {
 		Subject:      subject,
 		Observations: observationsFor(observations(t), "Example Reader"),
 	}
-	query := evidence.KBQuery{ID: "subject", Type: "software", Product: "Example Reader", CPE: "cpe:/a:example:reader:1.4.0", Version: "1.4.0.0"}
+	query := evidence.KBQuery{ID: "subject", Type: "software", CPE: "cpe:/a:example:reader:1.4.0", Version: "1.4.0.0"}
 	sources := []evidence.Source{
 		evidence.Scanner{},
 		kbLookup(t, "kb-reader.json", query),
@@ -558,7 +558,7 @@ func TestQueryForIDKeepsSavedAnswers(t *testing.T) {
 	subject.Edition = "Enterprise"
 	subject.Release = "11-23h2-e"
 	query := evidence.QueryForID(subject, "q7")
-	if query.ID != "q7" || query.Product != "example-os" || query.Version != "11-23h2-e" || query.CPE != "cpe:/o:example:os:11" {
+	if query.ID != "q7" || query.Product != "example-os" || query.Version != "11-23h2-e" || query.CPE != "" {
 		t.Fatalf("query = %#v", query)
 	}
 
@@ -567,6 +567,30 @@ func TestQueryForIDKeepsSavedAnswers(t *testing.T) {
 	query = evidence.QueryForID(hardware, "q8")
 	if query.Type != "hardware" || query.Model != "HW-2960" || query.ID != "q8" {
 		t.Fatalf("hardware query = %#v", query)
+	}
+}
+
+func TestQueryForSendsOneIdentifier(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		subject record.Component
+		product string
+		cpe     string
+	}{
+		{"scanner CPE wins over its product name", withCPE(software("Example Reader", "1.4.0"), "cpe:/a:example:reader:1.4.0"), "", "cpe:/a:example:reader:1.4.0"},
+		{"product name alone is an alias question", software("Example Reader Suite", "1.4.0"), "Example Reader Suite", ""},
+		{"saved product ID wins over both", func() record.Component {
+			c := withCPE(software("Example Reader", "1.4.0"), "cpe:/a:example:reader:1.4.0")
+			c.ProductID = "example-reader"
+			return c
+		}(), "example-reader", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			query := evidence.QueryFor(tc.subject)
+			if query.Product != tc.product || query.CPE != tc.cpe || query.Version != tc.subject.Version {
+				t.Fatalf("query = %#v, want product %q and CPE %q", query, tc.product, tc.cpe)
+			}
+		})
 	}
 }
 

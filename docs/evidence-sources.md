@@ -71,4 +71,7 @@ they are not lifecycle evidence.
 
 No prompt, product alias or write is part of this package. `resolve` owns the
 questions and `check` owns process-backed lookups; both live above this
-interface. Product aliases move to kb in 7.4, not here.
+interface. Product and CPE aliases are kb's reference data: assetcycle sends
+the scanner's CPE and product name as separate questions when it has both, and
+kb resolves them. This package carries no alias table and does not map names
+itself.

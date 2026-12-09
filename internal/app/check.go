@@ -56,7 +56,6 @@ func Check(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts 
 	if opts.KB != nil && len(kbQueries) > 0 {
 		kbAnswers, kbErr = opts.KB.Ask(ctx, kbQueries)
 	}
-
 	vulnxCPEs, vulnxEligible := planVulnx(subjects)
 	vulnxItems := map[string]command.VulnxItem{}
 	vulnxReady := opts.Vulnx != nil
@@ -77,23 +76,22 @@ func Check(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts 
 			Observations: relatedObservations(observations, component.component),
 		}
 		sources := []evidence.Source{evidence.Scanner{}}
-		if query, ok := kbBySubject[i]; ok {
-			id := query.ID
+		if queries := kbBySubject[i]; len(queries) > 0 {
+			answer := chooseKBAnswer(queries, kbAnswers)
 			sources = append(sources, evidence.KB{
 				Lookup: func(context.Context, evidence.KBQuery) ([]byte, error) {
 					if kbErr != nil {
 						return nil, kbErr
 					}
-					answer, ok := kbAnswers[id]
-					if !ok || answer.Err != "" {
-						if answer.Err != "" {
-							return nil, errors.New(answer.Err)
-						}
+					if answer.Err != "" {
+						return nil, errors.New(answer.Err)
+					}
+					if answer.Raw == nil {
 						return nil, errors.New("kb gave no answer")
 					}
 					return answer.Raw, nil
 				},
-				Query: func(record.Component) evidence.KBQuery { return query },
+				Query: func(record.Component) evidence.KBQuery { return queries[0] },
 			})
 		} else if opts.KB != nil && needsModelApproval(component.component) {
 			own = append(own, warning("-", 0, "resolve",
@@ -160,22 +158,32 @@ func Check(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts 
 	return 0
 }
 
-// planKB builds one unique question for every component whose saved answers
-// and identity make a lookup possible. Hardware without an approved model is
-// left out: check must not send it without resolve's answer.
-func planKB(subjects []subject, asked bool) ([]evidence.KBQuery, map[int]evidence.KBQuery) {
+// planKB builds every question for each component whose saved answers and
+// identity make a lookup possible. A software component may ask by CPE and
+// then by product name, so that kb's aliases get two chances; a saved product
+// ID asks once. Hardware without an approved model is left out: check must
+// not send it without resolve's answer.
+func planKB(subjects []subject, asked bool) ([]evidence.KBQuery, map[int][]evidence.KBQuery) {
 	if !asked {
 		return nil, nil
 	}
 	var queries []evidence.KBQuery
-	bySubject := map[int]evidence.KBQuery{}
+	bySubject := map[int][]evidence.KBQuery{}
+	add := func(subject int, query evidence.KBQuery) {
+		queries = append(queries, query)
+		bySubject[subject] = append(bySubject[subject], query)
+	}
 	for i, component := range subjects {
 		if !lookupable(component.component) {
 			continue
 		}
-		query := evidence.QueryForID(component.component, fmt.Sprintf("q%d", len(queries)+1))
-		queries = append(queries, query)
-		bySubject[i] = query
+		if component.component.Type == record.ComponentHardware {
+			add(i, evidence.QueryForID(component.component, fmt.Sprintf("q%d", len(queries)+1)))
+			continue
+		}
+		for _, identity := range kbIdentities(component.component) {
+			add(i, kbQueryFor(component.component, identity, fmt.Sprintf("q%d", len(queries)+1)))
+		}
 	}
 	return queries, bySubject
 }

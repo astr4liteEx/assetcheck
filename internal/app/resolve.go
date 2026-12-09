@@ -110,12 +110,12 @@ func Resolve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opt
 		if failed {
 			break
 		}
-		query, ok := queryOwner[i]
+		queries, ok := queryOwner[i]
 		if !ok {
 			continue
 		}
-		answer, ok := answers[query.ID]
-		if !ok || answer.Err != "" {
+		answer := chooseKBAnswer(queries, answers)
+		if answer.Raw == nil || answer.Err != "" {
 			why := "kb gave no answer"
 			if answer.Err != "" {
 				why = answer.Err
@@ -222,12 +222,16 @@ func Resolve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opt
 
 // planResolveQueries asks about software whose product is not saved yet and
 // about hardware whose model was approved (or whose product ID is saved).
-func planResolveQueries(components []record.Component, asked bool) ([]evidence.KBQuery, map[int]evidence.KBQuery) {
+func planResolveQueries(components []record.Component, asked bool) ([]evidence.KBQuery, map[int][]evidence.KBQuery) {
 	if !asked {
 		return nil, nil
 	}
 	var queries []evidence.KBQuery
-	owner := map[int]evidence.KBQuery{}
+	owner := map[int][]evidence.KBQuery{}
+	add := func(subject int, query evidence.KBQuery) {
+		queries = append(queries, query)
+		owner[subject] = append(owner[subject], query)
+	}
 	for i, component := range components {
 		if component.Type == record.ComponentHardware {
 			if component.ProductID == "" && extraString(component.Extra, "approved_model") != component.Model {
@@ -236,17 +240,15 @@ func planResolveQueries(components []record.Component, asked bool) ([]evidence.K
 			if component.ProductID == "" && component.Model == "" {
 				continue
 			}
-		} else {
-			if component.ProductID != "" {
-				continue
-			}
-			if !lookupable(component) {
-				continue
-			}
+			add(i, evidence.QueryForID(component, fmt.Sprintf("q%d", len(queries)+1)))
+			continue
 		}
-		query := evidence.QueryForID(component, fmt.Sprintf("q%d", len(queries)+1))
-		queries = append(queries, query)
-		owner[i] = query
+		if component.ProductID != "" || !lookupable(component) {
+			continue
+		}
+		for _, identity := range kbIdentities(component) {
+			add(i, kbQueryFor(component, identity, fmt.Sprintf("q%d", len(queries)+1)))
+		}
 	}
 	return queries, owner
 }

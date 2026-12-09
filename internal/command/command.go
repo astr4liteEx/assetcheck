@@ -50,10 +50,12 @@ type KB struct {
 	Timeout time.Duration
 }
 
-// KBAnswer is kb's answer to one question, or why there is not one.
+// KBAnswer is kb's answer to one question, or why there is not one. Outcome
+// is empty when Err says the question failed.
 type KBAnswer struct {
-	Raw []byte
-	Err string
+	Raw     []byte
+	Outcome string
+	Err     string
 }
 
 type wireQuery struct {
@@ -110,12 +112,13 @@ func (kb KB) Ask(ctx context.Context, queries []evidence.KBQuery) (map[string]KB
 		switch rec.Kind {
 		case "kb-lifecycle-answer":
 			var head struct {
-				ID string `json:"id"`
+				ID      string `json:"id"`
+				Outcome string `json:"outcome"`
 			}
 			if json.Unmarshal(rec.Raw, &head) != nil || head.ID == "" {
 				continue
 			}
-			answers[head.ID] = KBAnswer{Raw: append([]byte(nil), rec.Raw...)}
+			answers[head.ID] = KBAnswer{Raw: append([]byte(nil), rec.Raw...), Outcome: head.Outcome}
 		case record.KindProblem:
 			var problem struct {
 				Line    int    `json:"line"`

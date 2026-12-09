@@ -148,6 +148,50 @@ func TestCheckBatchesUniqueIDsAndUsesSavedAnswers(t *testing.T) {
 	}
 }
 
+func TestCheckSendsScannerIdentitiesForKBToResolve(t *testing.T) {
+	var queries []map[string]any
+	kb := &command.KB{Command: "fake-kb", Run: func(_ context.Context, _ string, _ []string, stdin []byte) ([]byte, []byte, int, error) {
+		var out strings.Builder
+		for _, line := range strings.Split(strings.TrimSpace(string(stdin)), "\n") {
+			var query map[string]any
+			if err := json.Unmarshal([]byte(line), &query); err != nil {
+				t.Fatalf("query is not readable: %v", err)
+			}
+			queries = append(queries, query)
+			if query["cpe"] != nil {
+				// The scanner's CPE is not in this invented dataset; the
+				// product name is the fallback question.
+				fmt.Fprintf(&out, `{"kind":"kb-lifecycle-answer","schema_version":1,"id":%q,"outcome":"not-found"}`+"\n", query["id"])
+				continue
+			}
+			fmt.Fprintf(&out, `{"kind":"kb-lifecycle-answer","schema_version":1,"id":%q,"outcome":"matched","product":{"id":"example-reader","name":"Example Reader"},"release":{"id":"1.4","evidence":{"latest":{"name":"2.0.0"}}}}`+"\n", query["id"])
+		}
+		return []byte(out.String()), nil, 0, nil
+	}}
+	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example Reader Suite","version":"1.4.0","cpe":"cpe:/a:example:reader-old:1.4.0"}` + "\n" +
+		`{"kind":"component","schema_version":1,"type":"software","product":"Example Reader Suite","version":"1.4.0"}`
+	stdout, _, code := runCheck(t, input, app.CheckOptions{KB: kb})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if len(queries) != 3 {
+		t.Fatalf("queries = %#v", queries)
+	}
+	if queries[0]["cpe"] != "cpe:/a:example:reader-old:1.4.0" || queries[0]["product"] != nil {
+		t.Errorf("CPE query = %#v, want only the scanner's CPE", queries[0])
+	}
+	if queries[1]["product"] != "Example Reader Suite" || queries[1]["cpe"] != nil {
+		t.Errorf("fallback query = %#v, want the scanner's product name", queries[1])
+	}
+	if queries[2]["product"] != "Example Reader Suite" || queries[2]["cpe"] != nil {
+		t.Errorf("product-only query = %#v", queries[2])
+	}
+	lines := output(t, stdout)
+	if len(lines) != 2 || lines[0]["action"] != "update" || lines[1]["action"] != "update" {
+		t.Fatalf("both components should use the product answer: %#v", lines)
+	}
+}
+
 func TestCheckSourceProblemFailsItsOwnResultButKeepsAssessment(t *testing.T) {
 	component := `{"kind":"component","schema_version":1,"type":"software","product":"Example Reader","version":"1.4.0.0","cpe":"cpe:/a:example:reader:1.4.0"}`
 	vulnx := &command.Vulnx{Command: "fake-vulnx", Run: func(context.Context, string, []string, []byte) ([]byte, []byte, int, error) {

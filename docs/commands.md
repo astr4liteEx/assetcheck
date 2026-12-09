@@ -85,10 +85,18 @@ model) let a noninteractive run finish successfully.
 <command> lifecycle get --queries-jsonl
 ```
 
-and writes one `kb-lifecycle-query` record per component. Every question gets
-a unique ID (`q1`, `q2`, ...) across the whole batch; the command rejects a
-duplicate ID before running anything. Answers are matched by ID. A
-`problem` record names the query line that failed.
+and writes `kb-lifecycle-query` records for each component. A software
+component asks its CPE first and its product name second, so kb can resolve an
+alias either way; a saved `product_id` asks once. Every question gets a unique
+ID (`q1`, `q2`, ...) across the whole batch; the command rejects a duplicate
+ID before running anything. Answers are matched by ID. A `problem` record
+names the query line that failed.
+
+A software question names exactly one identity per line: the saved
+`product_id`, the scanner's CPE, or its product name. When the first question
+is not found or fails, the next is used; a matched or ambiguous answer is
+final. kb resolves product and CPE aliases; assetcycle does not carry those
+tables.
 
 `--vulnx` runs:
 
@@ -105,6 +113,8 @@ temporary shell script, so no service or network is needed.
 
 ## Not in this step
 
-Product-alias tables move to kb in step 7.4, not here. `check` does not write
-to the inventory and no TUI is added. Reporting and verification remain the
-inventory's work.
+kb owns the product and CPE aliases that map scanner names to lifecycle
+names. A component with a saved `product_id` asks about that; otherwise a CPE
+is asked for first, and a component with only a product name asks by that
+name. `check` does not write to the inventory and no TUI is added. Reporting
+and verification remain the inventory's work.

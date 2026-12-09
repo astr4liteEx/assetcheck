@@ -27,7 +27,10 @@ type KBQuery struct {
 
 // QueryFor builds the lifecycle question for one component. The ID is local to
 // this call; a caller that batches several components uses QueryForID and
-// gives each question a unique ID.
+// gives each question a unique ID. kb accepts exactly one product ID or CPE
+// per question, so a saved product ID wins, then the scanner's CPE, then its
+// product name. Product-name and CPE aliases are kb's to resolve; this tool
+// carries none.
 func QueryFor(subject record.Component) KBQuery {
 	query := KBQuery{ID: "subject", Type: "software"}
 	if subject.Type == record.ComponentHardware {
@@ -38,15 +41,21 @@ func QueryFor(subject record.Component) KBQuery {
 		}
 		return query
 	}
-	query.Product = subject.Product
-	query.CPE = subject.CPE
+	switch {
+	case subject.ProductID != "":
+		query.Product = subject.ProductID
+	case subject.CPE != "":
+		query.CPE = subject.CPE
+	default:
+		query.Product = subject.Product
+	}
 	query.Version = subject.Version
 	return query
 }
 
 // QueryForID is QueryFor with the caller's ID. The component's saved answers
 // win over the scanner's values: a product ID replaces the scanner's product
-// name, and a saved release replaces the version.
+// name or CPE, and a saved release replaces the version.
 func QueryForID(subject record.Component, id string) KBQuery {
 	query := QueryFor(subject)
 	query.ID = id
@@ -55,9 +64,6 @@ func QueryForID(subject record.Component, id string) KBQuery {
 			query.Model = subject.ProductID
 		}
 		return query
-	}
-	if subject.ProductID != "" {
-		query.Product = subject.ProductID
 	}
 	if subject.Release != "" {
 		query.Version = subject.Release
