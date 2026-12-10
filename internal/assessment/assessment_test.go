@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/astr4liteEx/assetcycle/internal/assessment"
+	"github.com/astr4liteEx/assetcheck/internal/assessment"
 )
 
 func TestSchemaHasTheFieldsTheRecordEmits(t *testing.T) {

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/astr4liteEx/assetcycle/internal/app"
-	"github.com/astr4liteEx/assetcycle/internal/command"
-	"github.com/astr4liteEx/assetcycle/internal/prompt"
+	"github.com/astr4liteEx/assetcheck/internal/app"
+	"github.com/astr4liteEx/assetcheck/internal/command"
+	"github.com/astr4liteEx/assetcheck/internal/prompt"
 )
 
 type scriptedPrompt struct {
@@ -75,7 +75,7 @@ func TestResolveFailsClearlyWithoutTTY(t *testing.T) {
 	if len(lines) != 2 || lines[0]["kind"] != "problem" || lines[1]["kind"] != "problem" {
 		t.Fatalf("output = %#v, want upstream and own problems only", lines)
 	}
-	if lines[0]["command"] != "nessie" {
+	if lines[0]["command"] != "scanparse" {
 		t.Errorf("upstream problem changed: %#v", lines[0])
 	}
 	if !strings.Contains(fmt.Sprint(lines[1]["message"]), "no terminal") {

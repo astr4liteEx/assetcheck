@@ -1,4 +1,4 @@
-// Package app holds assetcycle's command table. Check is a filter that never
+// Package app holds assetcheck's command table. Check is a filter that never
 // prompts; resolve asks the questions a person must answer and saves them on
 // the component records it emits.
 package app
@@ -15,8 +15,8 @@ import (
 	"github.com/astr4liteEx/chainkit/cli"
 	"github.com/astr4liteEx/chainkit/record"
 
-	"github.com/astr4liteEx/assetcycle/internal/assessment"
-	"github.com/astr4liteEx/assetcycle/internal/command"
+	"github.com/astr4liteEx/assetcheck/internal/assessment"
+	"github.com/astr4liteEx/assetcheck/internal/command"
 )
 
 // Version is a development build's version.
@@ -25,9 +25,9 @@ const Version = "dev"
 // NewTool describes the command once.
 func NewTool() *cli.Tool {
 	t := &cli.Tool{
-		Name:    "assetcycle",
+		Name:    "assetcheck",
 		Summary: "Check a project's components for outdated, unsupported or vulnerable software and hardware",
-		Long: "assetcycle judges components from an inventory. check reads records and\n" +
+		Long: "assetcheck judges components from an inventory. check reads records and\n" +
 			"emits one assetcycle-assessment for each component, passing other records\n" +
 			"and every upstream problem through. It never prompts. resolve asks the\n" +
 			"product-choice and hardware-approval questions, and writes the answers on\n" +
@@ -53,12 +53,12 @@ func checkCommand() *cobra.Command {
 	cmd := commandEntry(
 		"check",
 		"Judge components and emit assessments; never prompt",
-		"assetcycle check --kb kb --vulnx vulnx < components.jsonl",
+		"assetcheck check --knowledgebase knowledgebase --vulnx vulnx < components.jsonl",
 		[]string{record.RoleFilter},
 		"component,observation,inventory-component,problem",
 		assessment.Kind+",problem",
 	)
-	cmd.Flags().String("kb", "", "Ask this kb command for support dates and latest versions")
+	cmd.Flags().String("knowledgebase", "", "Ask this knowledgebase command for support dates and latest versions")
 	cmd.Flags().String("vulnx", "", "Ask this vulnx command for matching CVEs")
 	cmd.Flags().String("at", "", "Judge at this time (RFC 3339 or YYYY-MM-DD; default now)")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -70,7 +70,7 @@ func checkCommand() *cobra.Command {
 			return cli.Usagef("%v", err)
 		}
 		opts := CheckOptions{Now: now}
-		if name := flag(cmd, "kb"); name != "" {
+		if name := flag(cmd, "knowledgebase"); name != "" {
 			opts.KB = &command.KB{Command: name}
 		}
 		if name := flag(cmd, "vulnx"); name != "" {
@@ -88,18 +88,18 @@ func resolveCommand() *cobra.Command {
 	cmd := commandEntry(
 		"resolve",
 		"Ask product and hardware questions and save the answers on components",
-		"assetcycle resolve --kb kb < components.jsonl",
+		"assetcheck resolve --knowledgebase knowledgebase < components.jsonl",
 		[]string{record.RoleFilter},
 		"component,inventory-component,problem",
 		"component,problem",
 	)
-	cmd.Flags().String("kb", "", "Ask this kb command which products its answers mean")
+	cmd.Flags().String("knowledgebase", "", "Ask this knowledgebase command which products its answers mean")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if len(args) > 0 {
 			return cli.Usagef("takes no arguments; read records on stdin")
 		}
 		opts := ResolveOptions{}
-		if name := flag(cmd, "kb"); name != "" {
+		if name := flag(cmd, "knowledgebase"); name != "" {
 			opts.KB = &command.KB{Command: name}
 		}
 		if code := Resolve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), opts); code != 0 {

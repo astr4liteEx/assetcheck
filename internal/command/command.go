@@ -16,7 +16,7 @@ import (
 
 	"github.com/astr4liteEx/chainkit/record"
 
-	"github.com/astr4liteEx/assetcycle/internal/evidence"
+	"github.com/astr4liteEx/assetcheck/internal/evidence"
 )
 
 // Runner runs one program. err is only for failing to start or wait; a

@@ -17,7 +17,7 @@ import (
 
 	"github.com/astr4liteEx/chainkit/record"
 
-	"github.com/astr4liteEx/assetcycle/internal/judge"
+	"github.com/astr4liteEx/assetcheck/internal/judge"
 )
 
 // Request is one component and the scanner sightings already related to it

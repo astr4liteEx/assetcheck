@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/astr4liteEx/assetcycle/internal/app"
+	"github.com/astr4liteEx/assetcheck/internal/app"
 )
 
 func fakeKBCommand(t *testing.T, idsFile string) string {
@@ -34,7 +34,7 @@ func TestCLICheckWithAFakeCommand(t *testing.T) {
 	input := serverComponent + "\n" + serverComponent + "\n" + upstreamProblem + "\n"
 	var stdout, stderr bytes.Buffer
 	code := app.Run(context.Background(),
-		[]string{"check", "--kb", kb, "--at", "2026-12-08T12:00:00Z"},
+		[]string{"check", "--knowledgebase", kb, "--at", "2026-12-08T12:00:00Z"},
 		strings.NewReader(input), &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0\nstderr: %s", code, stderr.String())

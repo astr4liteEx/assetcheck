@@ -9,10 +9,10 @@ import (
 
 	"github.com/astr4liteEx/chainkit/record"
 
-	"github.com/astr4liteEx/assetcycle/internal/assessment"
-	"github.com/astr4liteEx/assetcycle/internal/command"
-	"github.com/astr4liteEx/assetcycle/internal/evidence"
-	"github.com/astr4liteEx/assetcycle/internal/judge"
+	"github.com/astr4liteEx/assetcheck/internal/assessment"
+	"github.com/astr4liteEx/assetcheck/internal/command"
+	"github.com/astr4liteEx/assetcheck/internal/evidence"
+	"github.com/astr4liteEx/assetcheck/internal/judge"
 )
 
 // CheckOptions is what a check invocation was given. A nil source means it
@@ -129,7 +129,7 @@ func Check(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts 
 		switch {
 		case it.subject != nil:
 			if err := record.Emit(stdout, assessments[next]); err != nil {
-				fmt.Fprintf(stderr, "assetcycle: write assessment: %v\n", err)
+				fmt.Fprintf(stderr, "assetcheck: write assessment: %v\n", err)
 				return 1
 			}
 			next++
@@ -137,14 +137,14 @@ func Check(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts 
 			// The scanner sighting is evidence; it is not echoed back.
 		case it.raw != nil:
 			if err := emitRaw(stdout, it.raw); err != nil {
-				fmt.Fprintf(stderr, "assetcycle: write record: %v\n", err)
+				fmt.Fprintf(stderr, "assetcheck: write record: %v\n", err)
 				return 1
 			}
 		}
 	}
 	for _, p := range own {
 		if err := record.Emit(stdout, p); err != nil {
-			fmt.Fprintf(stderr, "assetcycle: write problem: %v\n", err)
+			fmt.Fprintf(stderr, "assetcheck: write problem: %v\n", err)
 			return 1
 		}
 		reportProblem(stderr, p)
@@ -233,7 +233,7 @@ func reportProblem(w io.Writer, p record.Problem) {
 		}
 		where += ": "
 	}
-	fmt.Fprintf(w, "assetcycle: %s%s\n", where, p.Message)
+	fmt.Fprintf(w, "assetcheck: %s%s\n", where, p.Message)
 }
 
 func warning(path string, line int, rule, format string, args ...any) record.Problem {

@@ -8,9 +8,9 @@ import (
 
 	"github.com/astr4liteEx/chainkit/record"
 
-	"github.com/astr4liteEx/assetcycle/internal/command"
-	"github.com/astr4liteEx/assetcycle/internal/evidence"
-	"github.com/astr4liteEx/assetcycle/internal/prompt"
+	"github.com/astr4liteEx/assetcheck/internal/command"
+	"github.com/astr4liteEx/assetcheck/internal/evidence"
+	"github.com/astr4liteEx/assetcheck/internal/prompt"
 )
 
 // ResolveOptions is what a resolve invocation was given. KB is the only
@@ -172,14 +172,14 @@ func Resolve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opt
 		for _, it := range items {
 			if it.subject == nil && it.raw != nil {
 				if err := emitRaw(stdout, it.raw); err != nil {
-					fmt.Fprintf(stderr, "assetcycle: write record: %v\n", err)
+					fmt.Fprintf(stderr, "assetcheck: write record: %v\n", err)
 					return 1
 				}
 			}
 		}
 		for _, p := range own {
 			if err := record.Emit(stdout, p); err != nil {
-				fmt.Fprintf(stderr, "assetcycle: write problem: %v\n", err)
+				fmt.Fprintf(stderr, "assetcheck: write problem: %v\n", err)
 				return 1
 			}
 			reportProblem(stderr, p)
@@ -192,13 +192,13 @@ func Resolve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opt
 		switch {
 		case it.subject != nil:
 			if err := record.Emit(stdout, resolved[next]); err != nil {
-				fmt.Fprintf(stderr, "assetcycle: write component: %v\n", err)
+				fmt.Fprintf(stderr, "assetcheck: write component: %v\n", err)
 				return 1
 			}
 			next++
 		case it.raw != nil:
 			if err := emitRaw(stdout, it.raw); err != nil {
-				fmt.Fprintf(stderr, "assetcycle: write record: %v\n", err)
+				fmt.Fprintf(stderr, "assetcheck: write record: %v\n", err)
 				return 1
 			}
 		}
@@ -206,7 +206,7 @@ func Resolve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opt
 	failed = false
 	for _, p := range own {
 		if err := record.Emit(stdout, p); err != nil {
-			fmt.Fprintf(stderr, "assetcycle: write problem: %v\n", err)
+			fmt.Fprintf(stderr, "assetcheck: write problem: %v\n", err)
 			return 1
 		}
 		reportProblem(stderr, p)

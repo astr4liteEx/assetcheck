@@ -15,8 +15,8 @@ import (
 
 	"github.com/astr4liteEx/chainkit/record"
 
-	"github.com/astr4liteEx/assetcycle/internal/evidence"
-	"github.com/astr4liteEx/assetcycle/internal/judge"
+	"github.com/astr4liteEx/assetcheck/internal/evidence"
+	"github.com/astr4liteEx/assetcheck/internal/judge"
 )
 
 var evalTime = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)

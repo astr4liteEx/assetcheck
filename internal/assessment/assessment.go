@@ -1,4 +1,4 @@
-// Package assessment defines the record assetcycle emits for one judged
+// Package assessment defines the record assetcheck emits for one judged
 // component. The judge's verdict fields are kept as they are; the subject is
 // the exact component identity that was judged, so an old assessment does not
 // apply to a component whose identity has changed.
@@ -13,7 +13,7 @@ const Kind = "assetcycle-assessment"
 const SchemaVersion = 1
 
 // Assessment is the judge's answer about one exact component. SubjectID is
-// set when the input named an inventory component; Subject carries the shared
+// set when the input named an assetlist component; Subject carries the shared
 // component itself so the record is readable on its own.
 type Assessment struct {
 	Kind          string           `json:"kind"`

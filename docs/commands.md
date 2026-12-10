@@ -7,7 +7,7 @@ and emit the verdicts.
 ## `check`
 
 ```sh
-assetcycle check [--kb <command>] [--vulnx <command>] [--at <time>]
+assetcheck check [--knowledgebase <command>] [--vulnx <command>] [--at <time>]
 ```
 
 `check` is a filter (P2.2). It reads JSON Lines on stdin:
@@ -40,14 +40,14 @@ The output assessment keeps the judge's fields (`outdated`, `unsupported`,
 - `2`: usage error.
 
 An upstream `problem` passed through is not check's problem: it never changes
-the exit status (P3.3). A kb lookup failure is a `LookupError` in the judge's
+the exit status (P3.3). A knowledgebase lookup failure is a `LookupError` in the judge's
 evidence, as step 7.2 decided, and produces a reason rather than a problem
 record.
 
 ## `resolve`
 
 ```sh
-assetcycle resolve [--kb <command>]
+assetcheck resolve [--knowledgebase <command>]
 ```
 
 `resolve` reads records, asks the questions, and emits the component records
@@ -65,8 +65,8 @@ and does not ask again.
 
 Non-component records pass through unchanged. The emitted components are in
 the shared `component` shape, including when the input was an
-`inventory-component`; the answers are then saved by `inventory import`, not
-by assetcycle itself.
+`inventory-component`; the answers are then saved by `assetlist import`, not
+by assetcheck itself.
 
 ### Without a terminal
 
@@ -79,7 +79,7 @@ model) let a noninteractive run finish successfully.
 
 ## Command-backed sources
 
-`--kb` runs:
+`--knowledgebase` runs:
 
 ```sh
 <command> lifecycle get --queries-jsonl
@@ -95,7 +95,7 @@ names the query line that failed.
 A software question names exactly one identity per line: the saved
 `product_id`, the scanner's CPE, or its product name. When the first question
 is not found or fails, the next is used; a matched or ambiguous answer is
-final. kb resolves product and CPE aliases; assetcycle does not carry those
+final. kb resolves product and CPE aliases; assetcheck does not carry those
 tables.
 
 `--vulnx` runs:

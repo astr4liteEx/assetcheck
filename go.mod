@@ -1,4 +1,4 @@
-module github.com/astr4liteEx/assetcycle
+module github.com/astr4liteEx/assetcheck
 
 go 1.27.0
 

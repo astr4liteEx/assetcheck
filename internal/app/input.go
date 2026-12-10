@@ -13,7 +13,7 @@ import (
 )
 
 // subject is one component read from the stream, in the shared shape. The ID
-// is set only when the input was an inventory component.
+// is set only when the input was an assetlist component.
 type subject struct {
 	component record.Component
 	id        string
@@ -76,10 +76,10 @@ func readAll(r io.Reader, path string) []item {
 }
 
 // inventoryComponentKind is the inventory's stored component kind. It is
-// input only; assetcycle emits shared components and its own assessments.
+// input only; assetcheck emits shared components and its own assessments.
 const inventoryComponentKind = "inventory-component"
 
-// inventoryView is the part of the inventory component output this command
+// inventoryView is the part of the assetlist component output this command
 // needs. The computed identity is preferred when it is present; the stored
 // members are the fallback.
 type inventoryView struct {
@@ -125,7 +125,7 @@ func inventoryComponent(rec record.Rec) (record.Component, string, error) {
 		return record.Component{}, "", err
 	}
 	if view.ID == "" && view.Identity == nil && view.Type == "" {
-		return record.Component{}, "", errors.New("inventory component has no id or identity")
+		return record.Component{}, "", errors.New("assetlist component has no id or identity")
 	}
 	component := record.Component{
 		Kind: record.KindComponent, SchemaVersion: 1,
@@ -152,17 +152,17 @@ func inventoryComponent(rec record.Rec) (record.Component, string, error) {
 		component.Protocol = identity.Protocol
 	}
 	if component.Type == "" {
-		return record.Component{}, "", errors.New("inventory component has no type")
+		return record.Component{}, "", errors.New("assetlist component has no type")
 	}
 	return component, view.ID, nil
 }
 
-// problem makes one of assetcycle's own problem records.
+// problem makes one of assetcheck's own problem records.
 func problem(path string, line int, rule, format string, args ...any) *record.Problem {
 	return &record.Problem{
 		Kind: record.KindProblem, SchemaVersion: 1, Path: path, Line: line,
 		Rule: rule, Level: record.Error, Message: fmt.Sprintf(format, args...),
-		Command: "assetcycle",
+		Command: "assetcheck",
 	}
 }
 

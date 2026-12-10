@@ -7,7 +7,7 @@ import (
 
 	"github.com/astr4liteEx/chainkit/record"
 
-	"github.com/astr4liteEx/assetcycle/internal/judge"
+	"github.com/astr4liteEx/assetcheck/internal/judge"
 )
 
 type testCase struct {

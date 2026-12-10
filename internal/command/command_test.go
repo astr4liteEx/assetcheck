@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/astr4liteEx/assetcycle/internal/command"
-	"github.com/astr4liteEx/assetcycle/internal/evidence"
+	"github.com/astr4liteEx/assetcheck/internal/command"
+	"github.com/astr4liteEx/assetcheck/internal/evidence"
 )
 
 func TestKBAskBatchesUniqueIDs(t *testing.T) {

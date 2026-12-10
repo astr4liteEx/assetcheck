@@ -1,4 +1,4 @@
-// Command assetcycle checks a project's components against lifecycle and
+// Command assetcheck checks a project's components against lifecycle and
 // vulnerability evidence.
 package main
 
@@ -6,7 +6,7 @@ import (
 	"context"
 	"os"
 
-	"github.com/astr4liteEx/assetcycle/internal/app"
+	"github.com/astr4liteEx/assetcheck/internal/app"
 )
 
 func main() {

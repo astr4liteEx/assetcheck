@@ -8,7 +8,7 @@ import (
 
 	"github.com/astr4liteEx/chainkit/record"
 
-	"github.com/astr4liteEx/assetcycle/internal/judge"
+	"github.com/astr4liteEx/assetcheck/internal/judge"
 )
 
 // Vulnx adapts a vulnx report. The match is by product and version, so it is

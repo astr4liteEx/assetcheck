@@ -9,15 +9,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/astr4liteEx/assetcycle/internal/app"
-	"github.com/astr4liteEx/assetcycle/internal/command"
+	"github.com/astr4liteEx/assetcheck/internal/app"
+	"github.com/astr4liteEx/assetcheck/internal/command"
 )
 
 var fixedNow = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 
 const serverComponent = `{"kind":"component","schema_version":1,"type":"software","product":"Example Server","version":"8.5.62","hostname":"web01.example.test"}`
 const serverObservation = `{"kind":"observation","schema_version":1,"scanner":"nessus","check_id":"100003","title":"Example Server missing update","target":{"host":"web01.example.test"},"product":{"name":"Example Server","version":"8.5.62","fixed_version":"8.5.63"}}`
-const upstreamProblem = `{"kind":"problem","schema_version":1,"line":9,"rule":"upstream","level":"error","message":"earlier failed","command":"nessie"}`
+const upstreamProblem = `{"kind":"problem","schema_version":1,"line":9,"rule":"upstream","level":"error","message":"earlier failed","command":"scanparse"}`
 
 func runCheck(t *testing.T, input string, opts app.CheckOptions) (string, string, int) {
 	t.Helper()
@@ -89,7 +89,7 @@ func TestCheckNeverPromptsAndPassesUpstreamProblems(t *testing.T) {
 	if len(lines) != 2 || lines[0]["kind"] != "assetcycle-assessment" || lines[1]["kind"] != "problem" {
 		t.Fatalf("output = %#v", lines)
 	}
-	if lines[1]["message"] != "earlier failed" || lines[1]["command"] != "nessie" {
+	if lines[1]["message"] != "earlier failed" || lines[1]["command"] != "scanparse" {
 		t.Errorf("upstream problem changed: %#v", lines[1])
 	}
 	assessment := lines[0]

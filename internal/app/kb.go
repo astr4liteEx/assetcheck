@@ -3,8 +3,8 @@ package app
 import (
 	"github.com/astr4liteEx/chainkit/record"
 
-	"github.com/astr4liteEx/assetcycle/internal/command"
-	"github.com/astr4liteEx/assetcycle/internal/evidence"
+	"github.com/astr4liteEx/assetcheck/internal/command"
+	"github.com/astr4liteEx/assetcheck/internal/evidence"
 )
 
 // kbIdentity is one way to ask kb about a software component. CPE is tried
