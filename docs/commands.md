@@ -34,10 +34,20 @@ The output assessment keeps the judge's fields (`outdated`, `unsupported`,
 `action`, `latest`, `reasons`) and names the exact component it judged
 (`subject`, plus `subject_id` when the input had one). It also carries the
 inventory `asset` context and an `evidence` object with the shared
-`observation` records it used. `reasons` is never empty; a clean vulnerability
-answer is `action=review` while support and the installed version are
-unproven. The contract is schema version 2; see
-`schema/assetcycle-assessment.schema.json`.
+`observation` records it used.
+
+When a lifecycle source answered, the assessment also carries an optional
+`support` object with the source's phase names and the general and extended
+support end dates. When vulnx answered, it carries an optional `vulnx` object
+with the source's `checked_at`, `cpe`, `status`, `seen`, `total`,
+`undetermined` count, worst severity, known-exploited CVEs, fixed version and
+top CVEs. Both are evidence, not a second verdict; the judge's fields remain
+the conclusion. A source that was not asked, or could not compare the version,
+leaves the member out rather than emitting an empty or invented answer. This
+is what gives `assetlist summary` a live producer for its CVE and EoL columns.
+`reasons` is never empty; a clean vulnerability answer is `action=review` while
+support and the installed version are unproven. The contract is schema version
+2; see `schema/assetcycle-assessment.schema.json`.
 
 ### Exit status
 

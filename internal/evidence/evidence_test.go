@@ -371,6 +371,35 @@ func TestVulnxMatchCleanAndNoFix(t *testing.T) {
 	wantReasons(t, got, "1 matching CVE", "no known fixed version")
 }
 
+// TestVulnxEvidenceKeepsTheSourceSummary keeps the exact answer the source
+// gave, so check can carry it into the assessment and assetlist summary has a
+// producer for its CVE column instead of hand-written fixtures.
+func TestVulnxEvidenceKeepsTheSourceSummary(t *testing.T) {
+	subject := withCPE(software("Example Reader", "1.4.0.0"), "cpe:/a:example:reader:1.4.0")
+	result := evidence.Collect(context.Background(), evidence.Request{Subject: subject}, vulnxScan(t, "vulnx-match.json", "cpe:/a:example:reader:1.4.0"))
+	got := result.Evidence.Vulnerabilities
+	if got == nil {
+		t.Fatal("no vulnerability evidence")
+	}
+	if got.Matching != 3 || got.FixedVersion != "2.0.0" || got.Status != "affected" ||
+		got.Seen != "version" || got.Undetermined != 1 || got.WorstSeverity != "high" {
+		t.Fatalf("vulnerability summary = %#v", got)
+	}
+	if !reflect.DeepEqual(got.KnownExploited, []string{"CVE-2099-0002"}) {
+		t.Fatalf("known exploited = %#v", got.KnownExploited)
+	}
+	if len(got.Top) != 2 || got.Top[0].ID != "CVE-2099-0001" || got.Top[1].ID != "CVE-2099-0002" ||
+		got.Top[1].CVSS != 9.8 || !got.Top[1].KnownExploited || !got.Top[1].PublicExploit {
+		t.Fatalf("top CVEs = %#v", got.Top)
+	}
+
+	clean := evidence.Collect(context.Background(), evidence.Request{Subject: subject}, vulnxScan(t, "vulnx-clean.json", "cpe:/a:example:reader:1.4.0"))
+	if clean.Evidence.Vulnerabilities == nil || clean.Evidence.Vulnerabilities.Status != "clean" ||
+		clean.Evidence.Vulnerabilities.Seen != "version" || clean.Evidence.Vulnerabilities.Matching != 0 {
+		t.Fatalf("clean summary = %#v", clean.Evidence.Vulnerabilities)
+	}
+}
+
 func TestVulnxUnknownIsNotClean(t *testing.T) {
 	subject := withCPE(software("Example Reader", "1.4.0.0"), "cpe:/a:example:reader:1.4.0")
 	result := evidence.Collect(context.Background(), evidence.Request{Subject: subject}, vulnxScan(t, "vulnx-unknown.json", "cpe:/a:example:reader:1.4.0"))

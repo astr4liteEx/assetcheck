@@ -128,6 +128,8 @@ func Check(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts 
 			Evidence: &assessment.Evidence{
 				Observations: append([]record.Observation{}, related...),
 			},
+			Support:  supportEvidence(result.Evidence.Lifecycle),
+			Vulnx:    vulnxSummary(component.component.CPE, result.Evidence.Vulnerabilities, now),
 			Outdated: verdict.Outdated, Unsupported: verdict.Unsupported,
 			Action: verdict.Action, Latest: verdict.Latest, Reasons: verdict.Reasons,
 			AssessedAt: now.UTC().Format(time.RFC3339),
@@ -171,6 +173,54 @@ func Check(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts 
 		return 1
 	}
 	return 0
+}
+
+// supportEvidence keeps the lifecycle evidence a source answered with. A
+// source that gave only a latest version, or no source at all, leaves no
+// support object: the summary must not turn it into an EoL date.
+func supportEvidence(lifecycle *judge.Lifecycle) *assessment.Support {
+	if lifecycle == nil {
+		return nil
+	}
+	support := &assessment.Support{
+		Phase:        lifecycle.Phase,
+		Ends:         lifecycle.SupportEnds,
+		Extended:     lifecycle.ExtendedPhase,
+		ExtendedEnds: lifecycle.ExtendedEnds,
+	}
+	if support.Phase == "" && support.Ends == "" &&
+		support.Extended == "" && support.ExtendedEnds == "" {
+		return nil
+	}
+	return support
+}
+
+// vulnxSummary keeps the vulnerability source's answer when it had one. A
+// source that was not asked, or that did not know the version, leaves the
+// member out; the summary then says "not checked", not "none".
+func vulnxSummary(cpe string, vulnerabilities *judge.Vulnerabilities, now time.Time) *assessment.VulnerabilitySummary {
+	if vulnerabilities == nil {
+		return nil
+	}
+	summary := &assessment.VulnerabilitySummary{
+		CheckedAt:      now.UTC().Format(time.RFC3339),
+		CPE:            cpe,
+		Status:         vulnerabilities.Status,
+		Seen:           vulnerabilities.Seen,
+		Total:          vulnerabilities.Matching,
+		Undetermined:   vulnerabilities.Undetermined,
+		WorstSeverity:  vulnerabilities.WorstSeverity,
+		KnownExploited: append([]string(nil), vulnerabilities.KnownExploited...),
+		FixedVersion:   vulnerabilities.FixedVersion,
+		Error:          vulnerabilities.Error,
+	}
+	for _, cve := range vulnerabilities.Top {
+		summary.Top = append(summary.Top, assessment.CVE{
+			ID: cve.ID, Name: cve.Name, Severity: cve.Severity, CVSS: cve.CVSS,
+			KnownExploited: cve.KnownExploited, PublicExploit: cve.PublicExploit,
+		})
+	}
+	return summary
 }
 
 // planKB builds every question for each component whose saved answers and

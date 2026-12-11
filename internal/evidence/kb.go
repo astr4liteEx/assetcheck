@@ -192,11 +192,13 @@ func softwareLifecycle(release *kbRelease, labels map[string]jsontext.Value) *ju
 		latest = evidence.Latest.Name
 	}
 	lifecycle := &judge.Lifecycle{
-		SupportEnds:  deref(evidence.EolFrom),
-		Extended:     label(labels, "eoes") != "" || deref(evidence.EoesFrom) != "" || truth(evidence.IsEoes),
-		ExtendedEnds: deref(evidence.EoesFrom),
-		Latest:       latest,
-		EndOfLife:    truth(evidence.IsEol),
+		Phase:         firstNonEmpty(label(labels, "eol"), "support"),
+		SupportEnds:   deref(evidence.EolFrom),
+		Extended:      label(labels, "eoes") != "" || deref(evidence.EoesFrom) != "" || truth(evidence.IsEoes),
+		ExtendedPhase: label(labels, "eoes"),
+		ExtendedEnds:  deref(evidence.EoesFrom),
+		Latest:        latest,
+		EndOfLife:     truth(evidence.IsEol),
 	}
 	if lifecycle.SupportEnds == "" && lifecycle.ExtendedEnds == "" && !lifecycle.Extended &&
 		lifecycle.Latest == "" && !lifecycle.EndOfLife {
@@ -207,6 +209,7 @@ func softwareLifecycle(release *kbRelease, labels map[string]jsontext.Value) *ju
 
 func hardwareLifecycle(hardware *kbHardware) *judge.Lifecycle {
 	lifecycle := &judge.Lifecycle{
+		Phase: "vendor support",
 		SupportEnds: firstNonEmpty(
 			hardware.EndOfSupport,
 			hardware.EndOfSecuritySupport,

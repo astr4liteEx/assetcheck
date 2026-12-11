@@ -7,9 +7,29 @@
       "worst_severity": "high",
       "advisories": 3,
       "advisory_rows_total": 3,
+      "undetermined_total": 1,
       "fixed_version": "2.0.0",
-      "known_exploited": [],
-      "advisory_rows": []
+      "known_exploited": ["CVE-2099-0002"],
+      "advisory_rows": [
+        {
+          "advisory_id": "ADV-2099-0001",
+          "cve": "CVE-2099-0001",
+          "name": "Example Reader issue",
+          "severity": "high",
+          "cvss_score": 7.5,
+          "fixed_in": ["2.0.0"],
+          "exploitation": {"known_exploited": false, "public_exploit": false}
+        },
+        {
+          "advisory_id": "ADV-2099-0002",
+          "cve": "CVE-2099-0002",
+          "name": "Example Reader exploited issue",
+          "severity": "critical",
+          "cvss_score": 9.8,
+          "fixed_in": ["2.0.0"],
+          "exploitation": {"known_exploited": true, "public_exploit": true}
+        }
+      ]
     }
   ]
 }
