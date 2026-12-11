@@ -27,9 +27,9 @@ func NewTool() *cli.Tool {
 	t := &cli.Tool{
 		Name:    "assetcheck",
 		Summary: "Check a project's components for outdated, unsupported or vulnerable software and hardware",
-		Long: "assetcheck judges components from an inventory. check reads records and\n" +
-			"emits one assetcycle-assessment for each component, passing other records\n" +
-			"and every upstream problem through. It never prompts or fetches. resolve\n" +
+		Long: "assetcheck judges a project's components from assetlist records. check reads\n" +
+			"records and emits one assetcycle-assessment for each component, passing other\n" +
+			"records and every upstream problem through. It never prompts or fetches. resolve\n" +
 			"asks the product-choice and hardware-approval questions, and writes the\n" +
 			"answers on the component records it emits.",
 		Version: Version,
