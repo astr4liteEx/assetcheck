@@ -1,11 +1,10 @@
 # Evidence-to-verdict cases
 
-Status: prepared 2026-12-09 for step 7.1 under the phase-7 exception, then
-implemented as the acceptance table for the pure judge; case C01 was added by
-step 01.1 for the clean-only vulnerability answer. Every case is a test in
+This is the acceptance table for the pure judge; case C01 covers the
+clean-only vulnerability answer. Every case is a test in
 `internal/judge/judge_test.go`, at the fixed evaluation date below. The
-table still does **not** define the evidence sources or CLI: steps 7.2 and 7.3
-add those around the judge.
+table does **not** define the evidence sources or CLI; those are described in
+[`evidence-sources.md`](evidence-sources.md) and [`commands.md`](commands.md).
 
 Grounding: `tools/cross-tool-plugins` snapshot commit `3005da9`, especially
 `internal/assetcheck/check_test.go` (`TestVerdicts`), `check.go`
@@ -138,7 +137,7 @@ escalated to `review`.
   test in `internal/judge/judge_test.go`.
 - No case may prompt, read the inventory or contact a service. The judge's
   inputs are already-gathered evidence. The questions in D06 are answered by
-  `resolve` (step 7.3), then the judge is rerun.
+  `resolve`, then the judge is rerun.
 - Every case asserts non-empty reasons and the "Must say" facts, not exact
   prose. Reason wording may change, but the two sides of D01-D03 must both be
   named.
@@ -146,4 +145,4 @@ escalated to `review`.
   reproducible.
 - Back-port provenance is part of the test input: `Lifecycle` and
   `Vulnerabilities` are version-derived, while `Observation` is direct scanner
-  evidence. Step 7.2 must keep that distinction when it gathers evidence.
+  evidence. The evidence interface must keep that distinction when it gathers evidence.

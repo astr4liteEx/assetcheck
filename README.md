@@ -1,8 +1,8 @@
 # assetcheck
 
 `assetcheck` checks what a project's components are: outdated, unsupported or
-vulnerable, and what to do about them. It reads and writes `inventory` records;
-it never opens the inventory file itself.
+vulnerable, and what to do about them. It reads assetlist component and
+observation records; it never opens the assetlist file itself.
 
 - `check` is a filter. It reads components and scanner observations, emits one
   `assetcycle-assessment` for each component, passes other records and every
@@ -38,6 +38,8 @@ assetlist component get | assetcheck resolve --sources sources | assetlist impor
   is the version 2 assessment contract, including the optional `support` and
   `vulnx` evidence members; the resolution record is described by
   [`schema/assetcheck-resolution.schema.json`](schema/assetcheck-resolution.schema.json).
+  The assessment kind `assetcycle-assessment` and its schema `$id` are the
+  stable historical identifiers; they are not renamed to match the project.
 - [`scripts/check.sh`](scripts/check.sh) runs the case table check, format,
   build, vet and tests.
 

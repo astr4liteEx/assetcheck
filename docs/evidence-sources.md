@@ -1,7 +1,7 @@
 # Evidence sources
 
-Status: added in step 7.2. This is the interface between the sources and the
-judge. It does not define the `check` or `resolve` commands.
+This is the interface between the sources and the judge. It does not define the
+`check` or `resolve` commands.
 
 ## One interface
 
@@ -30,7 +30,7 @@ The adapters are small on purpose:
   CVE count, fixed version and the source summary the assessment carries.
 
 `Lookup` and `Scan` are functions rather than processes, so the tests use
-invented fixtures offline. Step 7.3 wires the commands.
+invented fixtures offline. The commands use it.
 
 ## Provenance
 

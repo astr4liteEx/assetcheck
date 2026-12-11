@@ -1,8 +1,7 @@
 # Commands
 
-Status: added in step 7.3. The judge and evidence interface are unchanged;
-these commands only gather evidence, ask the questions a person must decide,
-and emit the verdicts.
+The judge and evidence interface are unchanged; these commands gather
+evidence, ask the questions a person must decide, and emit the verdicts.
 
 ## `check`
 
@@ -63,7 +62,7 @@ support and the installed version are unproven. The contract is schema version
 
 An upstream `problem` passed through is not check's problem: it never changes
 the exit status (P3.3). A lifecycle source lookup failure is a `LookupError` in the judge's
-evidence, as step 7.2 decided, and produces a reason rather than a problem
+evidence, as the evidence-source interface decides, and produces a reason rather than a problem
 record.
 
 ## `resolve`
@@ -91,11 +90,11 @@ again.
   component's extra members. A no sends nothing and saves no approval, so the
   question returns next time.
 
-Scanner `observation` records are consumed: they are already the inventory's
+Scanner `observation` records are consumed: they are already assetlist's
 evidence, and echoing them would make `import` create a scan. Other
 non-component records, including upstream `problem` records, pass through
 unchanged. An `assetcheck-resolution` is the record `assetlist import` saves;
-assetcheck itself never writes the inventory.
+assetcheck itself never writes the assetlist file.
 
 ### Without a terminal
 
@@ -134,7 +133,7 @@ An answer's status decides the evidence:
 
 A source that was not asked leaves the evidence absent. `--knowledgebase` is
 removed: it now exits 2 with a message naming `--sources`. The knowledgebase
-lifecycle command itself is removed by plan step 02.7.
+lifecycle command itself is retired.
 
 `--vulnx` runs:
 
