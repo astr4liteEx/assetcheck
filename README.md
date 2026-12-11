@@ -4,6 +4,12 @@
 vulnerable, and what to do about them. It reads assetlist component and
 observation records; it never opens the assetlist file itself.
 
+It is checkout-only for now: build from this checkout or the sibling workspace;
+no published module or `go install` path exists. `scripts/release.sh
+--snapshot` builds the local Linux archives and `scripts/install.sh` installs
+from the checkout. A release archive stamps the tag so `--version` and
+`--describe` agree with its name.
+
 - `check` is a filter. It reads components and scanner observations, emits one
   `assetcycle-assessment` for each component, passes other records and every
   upstream problem through, and never prompts or fetches. It asks the source
