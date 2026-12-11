@@ -63,7 +63,7 @@ func Collect(ctx context.Context, request Request, sources ...Source) Result {
 		name := source.Name()
 		evidence, err := source.Gather(ctx, request)
 		if err != nil {
-			if name == "kb" {
+			if isLifecycleSource(name) {
 				addLookupError(&result.Evidence, err)
 			} else {
 				result.Problems = append(result.Problems, Problem{Source: name, Message: err.Error()})
@@ -103,10 +103,17 @@ func merge(result *Result, name string, evidence judge.Evidence) {
 	}
 	result.Evidence.Observations = append(result.Evidence.Observations, evidence.Observations...)
 	result.Evidence.Candidates = append(result.Evidence.Candidates, evidence.Candidates...)
+	result.Evidence.Notes = append(result.Evidence.Notes, evidence.Notes...)
 	if evidence.LookupError != "" {
 		addLookupError(&result.Evidence, fmt.Errorf("%s", evidence.LookupError))
 	}
 }
+
+// isLifecycleSource keeps a lifecycle lookup failure in the judge's
+// LookupError, where it is a reason and not a contrary support claim. The
+// source platform replaces kb in 03.6; the old name stays accepted for tests
+// and for callers that still wrap the old adapter.
+func isLifecycleSource(name string) bool { return name == "kb" || name == "sources" }
 
 func addLookupError(evidence *judge.Evidence, err error) {
 	if evidence.LookupError == "" {

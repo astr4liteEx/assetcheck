@@ -475,7 +475,7 @@ func TestSourcesDisagreeAndReview(t *testing.T) {
 	result := evidence.Collect(context.Background(), request, kbLookup(t, "kb-server-supported.json", query), evidence.Scanner{})
 	got := verdict(t, subject, result)
 	wantVerdict(t, got, judge.No, judge.Yes, judge.ActionReview)
-	wantReasons(t, got, "scanner says support ended 2025-01-01", "kb says supported until 2027-06-30", "the sources disagree")
+	wantReasons(t, got, "scanner says support ended 2025-01-01", "the lifecycle source says supported until 2027-06-30", "the sources disagree")
 }
 
 func TestKBLookupFailureIsNotAContraryClaim(t *testing.T) {
@@ -496,7 +496,7 @@ func TestKBLookupFailureIsNotAContraryClaim(t *testing.T) {
 	}
 	got := verdict(t, subject, result)
 	wantVerdict(t, got, judge.Unknown, judge.Yes, judge.ActionUpgrade)
-	wantReasons(t, got, "kb lookup failed: kb did not answer", "lookup failure is not a contrary support claim")
+	wantReasons(t, got, "the lifecycle source lookup failed: kb did not answer", "lookup failure is not a contrary support claim")
 }
 
 func TestScannerCombinesWithNewerKBLatest(t *testing.T) {

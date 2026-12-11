@@ -59,9 +59,9 @@ func runResolve(t *testing.T, input string, opts app.ResolveOptions) (string, st
 
 func TestResolveFailsClearlyWithoutTTY(t *testing.T) {
 	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11"}` + "\n" + upstreamProblem
-	kb := fakeKB(t, ambiguousKB, nil)
+	sources := fakeSources(t, ambiguousSources, nil)
 	opts := app.ResolveOptions{
-		KB: kb,
+		Sources: sources,
 		OpenPrompt: func() (prompt.Prompter, error) {
 			return nil, errors.New("no controlling terminal")
 		},
@@ -89,7 +89,7 @@ func TestResolveSavesChosenProduct(t *testing.T) {
 	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11"}`
 	script := &scriptedPrompt{choices: []int{1}}
 	stdout, _, code := runResolve(t, input, app.ResolveOptions{
-		KB:         fakeKB(t, ambiguousKB, nil),
+		Sources:    fakeSources(t, ambiguousSources, nil),
 		OpenPrompt: func() (prompt.Prompter, error) { return script, nil },
 	})
 	if code != 0 {
@@ -110,12 +110,12 @@ func TestResolveSavesChosenProduct(t *testing.T) {
 func TestResolveUsesSavedAnswersWithoutPrompting(t *testing.T) {
 	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11","product_id":"example-os","release":"11-23h2-e"}`
 	called := false
-	kb := &command.KB{Command: "fake-kb", Run: func(context.Context, string, []string, []byte) ([]byte, []byte, int, error) {
+	sources := &command.Sources{Command: "fake-sources", Run: func(context.Context, string, []string, []byte) ([]byte, []byte, int, error) {
 		called = true
-		return nil, nil, 0, errors.New("kb must not be asked")
+		return nil, nil, 0, errors.New("sources must not be asked")
 	}}
 	stdout, _, code := runResolve(t, input, app.ResolveOptions{
-		KB: kb,
+		Sources: sources,
 		OpenPrompt: func() (prompt.Prompter, error) {
 			return nil, errors.New("must not prompt")
 		},
@@ -124,7 +124,7 @@ func TestResolveUsesSavedAnswersWithoutPrompting(t *testing.T) {
 		t.Fatalf("exit = %d, want 0", code)
 	}
 	if called {
-		t.Error("resolve asked kb although the product was saved")
+		t.Error("resolve asked sources although the product was saved")
 	}
 	if !strings.Contains(stdout, `"product_id":"example-os"`) || !strings.Contains(stdout, `"release":"11-23h2-e"`) {
 		t.Errorf("output lost the saved answers: %s", stdout)
@@ -134,7 +134,7 @@ func TestResolveUsesSavedAnswersWithoutPrompting(t *testing.T) {
 func TestResolveNarrowsByEditionWithoutAsking(t *testing.T) {
 	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11","edition":"Enterprise"}`
 	stdout, _, code := runResolve(t, input, app.ResolveOptions{
-		KB: fakeKB(t, ambiguousKB, nil),
+		Sources: fakeSources(t, ambiguousSources, nil),
 		OpenPrompt: func() (prompt.Prompter, error) {
 			return nil, errors.New("must not prompt")
 		},
@@ -152,7 +152,7 @@ func TestResolveApprovesHardwareModel(t *testing.T) {
 	script := &scriptedPrompt{yes: []bool{true}}
 	seen := []string{}
 	stdout, _, code := runResolve(t, input, app.ResolveOptions{
-		KB:         fakeKB(t, matchedKB, &seen),
+		Sources:    fakeSources(t, matchedSources, &seen),
 		OpenPrompt: func() (prompt.Prompter, error) { return script, nil },
 	})
 	if code != 0 {
@@ -165,12 +165,12 @@ func TestResolveApprovesHardwareModel(t *testing.T) {
 	if len(lines) != 1 || lines[0]["approved_model"] != "Example Switch 2960" {
 		t.Fatalf("approval was not saved: %#v", lines[0])
 	}
-	if len(seen) != 1 || !strings.HasSuffix(seen[0], "|Example Switch 2960") {
+	if len(seen) != 1 || !strings.Contains(seen[0], "|Example Switch 2960|") {
 		t.Errorf("kb query = %#v, want the approved model", seen)
 	}
 }
 
-func TestResolveDoesNotAskWithoutKB(t *testing.T) {
+func TestResolveDoesNotAskWithoutSources(t *testing.T) {
 	input := `{"kind":"component","schema_version":1,"type":"hardware","manufacturer":"Example Networks","model":"Example Switch 2960"}`
 	stdout, _, code := runResolve(t, input, app.ResolveOptions{
 		OpenPrompt: func() (prompt.Prompter, error) {
@@ -181,17 +181,17 @@ func TestResolveDoesNotAskWithoutKB(t *testing.T) {
 		t.Fatalf("exit = %d, want 0", code)
 	}
 	if strings.Contains(stdout, "approved_model") {
-		t.Errorf("a model was approved although kb was not asked: %s", stdout)
+		t.Errorf("a model was approved although sources was not asked: %s", stdout)
 	}
 }
 
 func TestResolveSingleCandidateSavesWithoutAsking(t *testing.T) {
 	single := func(id string) string {
-		return fmt.Sprintf(`{"kind":"kb-lifecycle-answer","schema_version":1,"id":%q,"outcome":"ambiguous","candidates":[{"product":{"id":"example-os","name":"Example OS"},"release":"11"}]}`, id)
+		return fmt.Sprintf(`{"kind":"sources-answer","schema_version":1,"id":%q,"status":"ambiguous","checked_at":"2026-12-08T12:00:00Z","candidates":[{"entity_id":"sent-os","name":"Example OS","release":"11","product_id":"example-os"}]}`, id)
 	}
 	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11"}`
 	stdout, _, code := runResolve(t, input, app.ResolveOptions{
-		KB: fakeKB(t, single, nil),
+		Sources: fakeSources(t, single, nil),
 		OpenPrompt: func() (prompt.Prompter, error) {
 			return nil, errors.New("must not prompt")
 		},
@@ -208,7 +208,7 @@ func TestResolveDeclinedChoiceLeavesTheComponentUnresolved(t *testing.T) {
 	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11"}`
 	script := &scriptedPrompt{choices: []int{0}, answered: []bool{false}}
 	stdout, _, code := runResolve(t, input, app.ResolveOptions{
-		KB:         fakeKB(t, ambiguousKB, nil),
+		Sources:    fakeSources(t, ambiguousSources, nil),
 		OpenPrompt: func() (prompt.Prompter, error) { return script, nil },
 	})
 	if code != 0 {
@@ -219,23 +219,23 @@ func TestResolveDeclinedChoiceLeavesTheComponentUnresolved(t *testing.T) {
 	}
 }
 
-func TestResolveKBQueryHasAUniqueID(t *testing.T) {
+func TestResolveSourceQueryHasAUniqueID(t *testing.T) {
 	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11"}`
 	var query map[string]any
-	kb := &command.KB{Command: "fake-kb", Run: func(_ context.Context, _ string, _ []string, stdin []byte) ([]byte, []byte, int, error) {
+	sources := &command.Sources{Command: "fake-sources", Run: func(_ context.Context, _ string, _ []string, stdin []byte) ([]byte, []byte, int, error) {
 		if err := json.Unmarshal(bytes.SplitN(stdin, []byte("\n"), 2)[0], &query); err != nil {
 			t.Fatalf("query: %v", err)
 		}
-		return []byte(ambiguousKB("q1")), nil, 0, nil
+		return []byte(ambiguousSources("q001")), nil, 0, nil
 	}}
 	script := &scriptedPrompt{choices: []int{0}}
 	if _, _, code := runResolve(t, input, app.ResolveOptions{
-		KB:         kb,
+		Sources:    sources,
 		OpenPrompt: func() (prompt.Prompter, error) { return script, nil },
 	}); code != 0 {
 		t.Fatalf("exit = %d", code)
 	}
-	if query["id"] != "q1" {
+	if query["id"] != "q001" {
 		t.Errorf("query = %#v", query)
 	}
 }
@@ -285,7 +285,7 @@ func TestResolveEmitsAnAssetlistResolutionForAnInventoryComponent(t *testing.T) 
 	input := `{"kind":"inventory-component","schema_version":1,"id":"C-002","type":"software","asset_id":"A-001","asset":{"id":"A-001","hostname":"web01.example.test"},"identity":{"asset_id":"A-001","product":"Example OS","version":"11"}}`
 	script := &scriptedPrompt{choices: []int{1}}
 	stdout, stderr, code := runResolve(t, input, app.ResolveOptions{
-		KB:         fakeKB(t, ambiguousKB, nil),
+		Sources:    fakeSources(t, ambiguousSources, nil),
 		OpenPrompt: func() (prompt.Prompter, error) { return script, nil },
 	})
 	if code != 0 {
@@ -316,7 +316,7 @@ func TestResolveEmitsHardwareApprovalInResolution(t *testing.T) {
 	input := `{"kind":"inventory-component","schema_version":1,"id":"C-002","type":"hardware","asset_id":"A-001","identity":{"asset_id":"A-001","manufacturer":"Example Networks","model":"Example Switch 2960"},"asset":{"id":"A-001","hostname":"sw01.example.test","type":"network-device"}}`
 	script := &scriptedPrompt{yes: []bool{true}}
 	stdout, _, code := runResolve(t, input, app.ResolveOptions{
-		KB:         fakeKB(t, matchedKB, nil),
+		Sources:    fakeSources(t, matchedSources, nil),
 		OpenPrompt: func() (prompt.Prompter, error) { return script, nil },
 	})
 	if code != 0 {
@@ -362,5 +362,28 @@ func TestResolutionSchemaMatchesTheEmittedRecord(t *testing.T) {
 	}
 	if schema.Properties["schema_version"].Const != float64(1) {
 		t.Errorf("schema version = %v", schema.Properties["schema_version"].Const)
+	}
+}
+
+// TestResolveSendsTheInventorySubjectID checks the source query keeps the
+// assetlist component id, so ambiguity is resolved against that subject.
+func TestResolveSendsTheInventorySubjectID(t *testing.T) {
+	var query map[string]any
+	sources := &command.Sources{Command: "fake-sources", Run: func(_ context.Context, _ string, _ []string, stdin []byte) ([]byte, []byte, int, error) {
+		if err := json.Unmarshal(bytes.SplitN(stdin, []byte("\n"), 2)[0], &query); err != nil {
+			t.Fatalf("query: %v", err)
+		}
+		return []byte(ambiguousSources("q001")), nil, 0, nil
+	}}
+	input := `{"kind":"inventory-component","schema_version":1,"id":"C-002","type":"software","identity":{"product":"Example OS","version":"11"}}`
+	script := &scriptedPrompt{choices: []int{1}}
+	if _, _, code := runResolve(t, input, app.ResolveOptions{
+		Sources:    sources,
+		OpenPrompt: func() (prompt.Prompter, error) { return script, nil },
+	}); code != 0 {
+		t.Fatalf("exit = %d", code)
+	}
+	if query["x-subject_id"] != "C-002" {
+		t.Errorf("query = %#v, want the inventory subject id", query)
 	}
 }

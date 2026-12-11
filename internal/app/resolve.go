@@ -34,11 +34,11 @@ type resolution struct {
 func (resolution) RecordKind() string       { return resolutionKind }
 func (resolution) RecordSchemaVersion() int { return resolutionSchemaVersion }
 
-// ResolveOptions is what a resolve invocation was given. KB is the only
+// ResolveOptions is what a resolve invocation was given. Sources is the only
 // source it asks; OpenPrompt is replaced in tests and defaults to the
 // controlling terminal.
 type ResolveOptions struct {
-	KB         *command.KB
+	Sources    *command.Sources
 	OpenPrompt func() (prompt.Prompter, error)
 }
 
@@ -91,9 +91,9 @@ func Resolve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opt
 		}
 		t, err := terminal()
 		if err != nil {
-			return noninteractive(component, "approve the hardware model %q for a kb lookup", component.Model)
+			return noninteractive(component, "approve the hardware model %q for a lifecycle source lookup", component.Model)
 		}
-		yes, err := t.Yes(fmt.Sprintf("Send the hardware model %q to kb?", component.Model))
+		yes, err := t.Yes(fmt.Sprintf("Send the hardware model %q to the lifecycle source?", component.Model))
 		if err != nil {
 			return fmt.Errorf("read the hardware approval: %w", err)
 		}
@@ -104,7 +104,7 @@ func Resolve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opt
 		return nil
 	}
 
-	if opts.KB != nil {
+	if opts.Sources != nil {
 		for i, component := range resolved {
 			if component.Type != record.ComponentHardware {
 				continue
@@ -116,11 +116,11 @@ func Resolve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opt
 		}
 	}
 
-	queries, queryOwner := planResolveQueries(resolved, opts.KB != nil)
-	answers := map[string]command.KBAnswer{}
-	if opts.KB != nil && len(queries) > 0 && !failed {
+	queries, queryOwner := planResolveQueries(subjects, resolved, opts.Sources != nil)
+	answers := map[string]command.SourcesAnswer{}
+	if opts.Sources != nil && len(queries) > 0 && !failed {
 		var err error
-		answers, err = opts.KB.Ask(ctx, queries)
+		answers, err = opts.Sources.Ask(ctx, queries)
 		if err != nil {
 			own = append(own, *problem("-", 0, "source", "%v", err))
 			failed = true
@@ -135,17 +135,17 @@ func Resolve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opt
 		if !ok {
 			continue
 		}
-		answer := chooseKBAnswer(queries, answers)
+		answer := chooseSourcesAnswer(queries, answers)
 		if answer.Raw == nil || answer.Err != "" {
-			why := "kb gave no answer"
+			why := "sources gave no answer"
 			if answer.Err != "" {
 				why = answer.Err
 			}
-			own = append(own, *problem("-", 0, "source", "kb: %s", why))
+			own = append(own, *problem("-", 0, "source", "sources: %s", why))
 			failed = true
 			continue
 		}
-		choices, err := evidence.ParseCandidates(answer.Raw)
+		choices, err := evidence.ParseSourceCandidates(answer.Raw)
 		if err != nil {
 			own = append(own, *problem("-", 0, "source", "%v", err))
 			failed = true
@@ -154,7 +154,7 @@ func Resolve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opt
 		if len(choices) == 0 {
 			continue
 		}
-		if narrowed := narrowByEdition(resolved[i], choices); len(narrowed) == 1 {
+		if narrowed := narrowSourceByEdition(resolved[i], choices); len(narrowed) == 1 {
 			choices = narrowed
 		}
 		chosen := 0
@@ -163,7 +163,7 @@ func Resolve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opt
 			t, err := terminal()
 			if err != nil {
 				own = append(own, *problem("-", 0, "resolve", "%v",
-					noninteractive(resolved[i], "choose between kb's %d possible matches", len(choices))))
+					noninteractive(resolved[i], "choose between the lifecycle source's %d possible matches", len(choices))))
 				failed = true
 				continue
 			}
@@ -186,7 +186,7 @@ func Resolve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opt
 			failed = true
 			continue
 		}
-		applyCandidate(&resolved[i], choices[chosen])
+		applySourceCandidate(&resolved[i], choices[chosen])
 	}
 
 	if failed {
@@ -269,16 +269,12 @@ func resolutionFor(subjectID string, component record.Component) *resolution {
 
 // planResolveQueries asks about software whose product is not saved yet and
 // about hardware whose model was approved (or whose product ID is saved).
-func planResolveQueries(components []record.Component, asked bool) ([]evidence.KBQuery, map[int][]evidence.KBQuery) {
+func planResolveQueries(subjects []subject, components []record.Component, asked bool) ([]evidence.SourcesQuery, map[int][]evidence.SourcesQuery) {
 	if !asked {
 		return nil, nil
 	}
-	var queries []evidence.KBQuery
-	owner := map[int][]evidence.KBQuery{}
-	add := func(subject int, query evidence.KBQuery) {
-		queries = append(queries, query)
-		owner[subject] = append(owner[subject], query)
-	}
+	var queries []evidence.SourcesQuery
+	owner := map[int][]evidence.SourcesQuery{}
 	for i, component := range components {
 		if component.Type == record.ComponentHardware {
 			if component.ProductID == "" && extraString(component.Extra, "approved_model") != component.Model {
@@ -287,30 +283,33 @@ func planResolveQueries(components []record.Component, asked bool) ([]evidence.K
 			if component.ProductID == "" && component.Model == "" {
 				continue
 			}
-			add(i, evidence.QueryForID(component, fmt.Sprintf("q%d", len(queries)+1)))
-			continue
+		} else {
+			if component.ProductID != "" || !lookupable(component) {
+				continue
+			}
 		}
-		if component.ProductID != "" || !lookupable(component) {
-			continue
+		id := ""
+		if i < len(subjects) {
+			id = subjects[i].id
 		}
-		for _, identity := range kbIdentities(component) {
-			add(i, kbQueryFor(component, identity, fmt.Sprintf("q%d", len(queries)+1)))
-		}
+		query := sourcesQueryFor(subject{component: component, id: id}, fmt.Sprintf("q%03d", len(queries)+1))
+		queries = append(queries, query)
+		owner[i] = append(owner[i], query)
 	}
 	return queries, owner
 }
 
-// narrowByEdition keeps the candidates whose release names the component's
-// edition, as Windows 11's 11-23h2-e does for Enterprise.
-func narrowByEdition(component record.Component, choices []evidence.Candidate) []evidence.Candidate {
+// narrowSourceByEdition keeps the candidates whose release names the
+// component's edition, as Windows 11's 11-23h2-e does for Enterprise.
+func narrowSourceByEdition(component record.Component, choices []evidence.SourceCandidate) []evidence.SourceCandidate {
 	edition := strings.ToLower(strings.TrimSpace(component.Edition))
 	if edition == "" {
 		return nil
 	}
 	initial := edition[:1]
-	var out []evidence.Candidate
+	var out []evidence.SourceCandidate
 	for _, choice := range choices {
-		if choice.Release == "" || choice.Hardware {
+		if choice.Release == "" {
 			continue
 		}
 		for _, part := range strings.Split(strings.ToLower(choice.Release), "-") {
@@ -323,16 +322,9 @@ func narrowByEdition(component record.Component, choices []evidence.Candidate) [
 	return out
 }
 
-func applyCandidate(component *record.Component, choice evidence.Candidate) {
-	product := choice.ProductID
-	if product == "" {
-		product = choice.Product
-	}
-	if choice.Hardware {
-		product = choice.HardwareID
-	}
-	if product != "" {
-		component.ProductID = product
+func applySourceCandidate(component *record.Component, choice evidence.SourceCandidate) {
+	if choice.ProductID != "" {
+		component.ProductID = choice.ProductID
 	}
 	if choice.Release != "" {
 		component.Release = choice.Release

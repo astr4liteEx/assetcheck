@@ -18,9 +18,9 @@ import (
 // CheckOptions is what a check invocation was given. A nil source means it
 // was not asked; check never prompts and never contacts a service on its own.
 type CheckOptions struct {
-	Now   time.Time
-	KB    *command.KB
-	Vulnx *command.Vulnx
+	Now     time.Time
+	Sources *command.Sources
+	Vulnx   *command.Vulnx
 }
 
 // Check reads components and observations, judges every component and writes
@@ -52,10 +52,10 @@ func Check(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts 
 		}
 	}
 
-	kbQueries, kbBySubject := planKB(subjects, opts.KB != nil)
-	kbAnswers, kbErr := map[string]command.KBAnswer{}, error(nil)
-	if opts.KB != nil && len(kbQueries) > 0 {
-		kbAnswers, kbErr = opts.KB.Ask(ctx, kbQueries)
+	sourceQueries, sourceBySubject := planSources(subjects, opts.Sources != nil)
+	sourceAnswers, sourceErr := map[string]command.SourcesAnswer{}, error(nil)
+	if opts.Sources != nil && len(sourceQueries) > 0 {
+		sourceAnswers, sourceErr = opts.Sources.Ask(ctx, sourceQueries)
 	}
 	vulnxCPEs, vulnxEligible := planVulnx(subjects)
 	vulnxItems := map[string]command.VulnxItem{}
@@ -78,26 +78,26 @@ func Check(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts 
 			Observations: related,
 		}
 		sources := []evidence.Source{evidence.Scanner{}}
-		if queries := kbBySubject[i]; len(queries) > 0 {
-			answer := chooseKBAnswer(queries, kbAnswers)
-			sources = append(sources, evidence.KB{
-				Lookup: func(context.Context, evidence.KBQuery) ([]byte, error) {
-					if kbErr != nil {
-						return nil, kbErr
+		if queries := sourceBySubject[i]; len(queries) > 0 {
+			answer := chooseSourcesAnswer(queries, sourceAnswers)
+			sources = append(sources, evidence.Sources{
+				Lookup: func(context.Context, evidence.SourcesQuery) ([]byte, error) {
+					if sourceErr != nil {
+						return nil, sourceErr
 					}
 					if answer.Err != "" {
 						return nil, errors.New(answer.Err)
 					}
 					if answer.Raw == nil {
-						return nil, errors.New("kb gave no answer")
+						return nil, errors.New("sources gave no answer")
 					}
 					return answer.Raw, nil
 				},
-				Query: func(record.Component) evidence.KBQuery { return queries[0] },
+				Query: func(record.Component, string) evidence.SourcesQuery { return queries[0] },
 			})
-		} else if opts.KB != nil && needsModelApproval(component.component) {
+		} else if opts.Sources != nil && needsModelApproval(component.component) {
 			own = append(own, warning("-", 0, "resolve",
-				"the hardware model %q was not approved for a kb lookup; resolve can save the approval", component.component.Model))
+				"the hardware model %q was not approved for a sources lookup; resolve can save the approval", component.component.Model))
 		}
 		if vulnxReady && vulnxEligible[i] {
 			cpe := component.component.CPE
@@ -223,38 +223,41 @@ func vulnxSummary(cpe string, vulnerabilities *judge.Vulnerabilities, now time.T
 	return summary
 }
 
-// planKB builds every question for each component whose saved answers and
-// identity make a lookup possible. A software component may ask by CPE and
-// then by product name, so that kb's aliases get two chances; a saved product
-// ID asks once. Hardware without an approved model is left out: check must
-// not send it without resolve's answer.
-func planKB(subjects []subject, asked bool) ([]evidence.KBQuery, map[int][]evidence.KBQuery) {
+// planSources builds one lifecycle question for each component whose saved
+// answers and identity make a lookup possible. Sources matches the identity
+// against its stored subject; assetcheck sends the inventory id when the input
+// had one. Hardware without an approved model is left out: check must not send
+// it without resolve's answer.
+func planSources(subjects []subject, asked bool) ([]evidence.SourcesQuery, map[int][]evidence.SourcesQuery) {
 	if !asked {
 		return nil, nil
 	}
-	var queries []evidence.KBQuery
-	bySubject := map[int][]evidence.KBQuery{}
-	add := func(subject int, query evidence.KBQuery) {
-		queries = append(queries, query)
-		bySubject[subject] = append(bySubject[subject], query)
-	}
+	var queries []evidence.SourcesQuery
+	bySubject := map[int][]evidence.SourcesQuery{}
 	for i, component := range subjects {
 		if !lookupable(component.component) {
 			continue
 		}
-		if component.component.Type == record.ComponentHardware {
-			add(i, evidence.QueryForID(component.component, fmt.Sprintf("q%d", len(queries)+1)))
-			continue
-		}
-		for _, identity := range kbIdentities(component.component) {
-			add(i, kbQueryFor(component.component, identity, fmt.Sprintf("q%d", len(queries)+1)))
-		}
+		query := sourcesQueryFor(component, fmt.Sprintf("q%03d", len(queries)+1))
+		queries = append(queries, query)
+		bySubject[i] = append(bySubject[i], query)
 	}
 	return queries, bySubject
 }
 
+// chooseSourcesAnswer keeps the answer for the component's question. Sources
+// asks one identity per component, so the first answer is the only one.
+func chooseSourcesAnswer(queries []evidence.SourcesQuery, answers map[string]command.SourcesAnswer) command.SourcesAnswer {
+	for _, query := range queries {
+		if answer, ok := answers[query.ID]; ok {
+			return answer
+		}
+	}
+	return command.SourcesAnswer{Err: "sources gave no answer"}
+}
+
 // lookupable says whether a component has something specific enough to ask
-// kb about. A hardware model must be approved first.
+// sources about. A hardware model must be approved first.
 func lookupable(component record.Component) bool {
 	if component.Type == record.ComponentHardware {
 		if component.ProductID != "" {

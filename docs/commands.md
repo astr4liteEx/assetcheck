@@ -7,7 +7,7 @@ and emit the verdicts.
 ## `check`
 
 ```sh
-assetcheck check [--knowledgebase <command>] [--vulnx <command>] [--at <time>]
+assetcheck check [--sources <command>] [--vulnx <command>] [--at <time>]
 ```
 
 `check` is a filter (P2.2). It reads JSON Lines on stdin:
@@ -23,9 +23,10 @@ assetcheck check [--knowledgebase <command>] [--vulnx <command>] [--at <time>]
   extra, so two hosts with the same product and version cannot share a claim.
 - everything else, including `problem`: passed through byte for byte.
 
-`check` never asks a question. A kb ambiguous answer becomes `action=review`
+`check` never asks a question. A source-platform ambiguous answer becomes `action=review`
 with the candidates in the reasons and a message to use `resolve`; a hardware
-model that has not been approved is not sent to kb (a warning names it). It
+model that has not been approved is not sent to the source platform (a warning
+names it). It
 does not contact a service unless its flag names one. `--at` fixes the
 evaluation time for reproducible runs; without it the current UTC time is
 used.
@@ -37,8 +38,11 @@ inventory `asset` context and an `evidence` object with the shared
 `observation` records it used.
 
 When a lifecycle source answered, the assessment also carries an optional
-`support` object with the source's phase names and the general and extended
-support end dates. When vulnx answered, it carries an optional `vulnx` object
+`support` object with the source's phase and end date, filled from the
+`support_status` and `eol_date` facts. The fact vocabulary has no separate
+extended-support end yet, so `extended` and `extended_ends` stay absent rather
+than inventing them; the raw source payload keeps the extra dates. When vulnx
+answered, it carries an optional `vulnx` object
 with the source's `checked_at`, `cpe`, `status`, `seen`, `total`,
 `undetermined` count, worst severity, known-exploited CVEs, fixed version and
 top CVEs. Both are evidence, not a second verdict; the judge's fields remain
@@ -58,14 +62,14 @@ support and the installed version are unproven. The contract is schema version
 - `2`: usage error.
 
 An upstream `problem` passed through is not check's problem: it never changes
-the exit status (P3.3). A knowledgebase lookup failure is a `LookupError` in the judge's
+the exit status (P3.3). A lifecycle source lookup failure is a `LookupError` in the judge's
 evidence, as step 7.2 decided, and produces a reason rather than a problem
 record.
 
 ## `resolve`
 
 ```sh
-assetcheck resolve [--knowledgebase <command>]
+assetcheck resolve [--sources <command>]
 ```
 
 `resolve` reads records, asks the questions, and saves the answers in the
@@ -77,14 +81,15 @@ invented. For a shared `component` it emits the component with the answers in
 its fields, as before. A later `check` finds the saved answers and does not ask
 again.
 
-- **Product choice.** When kb says a software product or release is ambiguous,
-  one candidate is saved without asking if it is the only one or the only one
-  matching the component's `edition`. Otherwise the person chooses; the
-  chosen `product_id` and `release` are written on the component.
-- **Hardware approval.** Before a hardware model can be sent to kb, the person
-  must approve it. A yes saves `approved_model` in the component's extra
-  members. A no sends nothing and saves no approval, so the question returns
-  next time.
+- **Product choice.** When the source platform says a software product or
+  release is ambiguous, one candidate is saved without asking if it is the
+  only one or the only one matching the component's `edition`. Otherwise the
+  person chooses; the candidate's `product_id` and `release` are written on the
+  component. A candidate without a product id is shown but not saved as one.
+- **Hardware approval.** Before a hardware model can be sent to the source
+  platform, the person must approve it. A yes saves `approved_model` in the
+  component's extra members. A no sends nothing and saves no approval, so the
+  question returns next time.
 
 Scanner `observation` records are consumed: they are already the inventory's
 evidence, and echoing them would make `import` create a scan. Other
@@ -103,24 +108,33 @@ model) let a noninteractive run finish successfully.
 
 ## Command-backed sources
 
-`--knowledgebase` runs:
+`--sources` runs:
 
 ```sh
-<command> lifecycle get --queries-jsonl
+<command> query --offline
 ```
 
-and writes `kb-lifecycle-query` records for each component. A software
-component asks its CPE first and its product name second, so kb can resolve an
-alias either way; a saved `product_id` asks once. Every question gets a unique
-ID (`q1`, `q2`, ...) across the whole batch; the command rejects a duplicate
-ID before running anything. Answers are matched by ID. A `problem` record
-names the query line that failed.
+and writes one `sources-subject` query record for each component with an
+identity specific enough to ask about. The query carries the inventory id in
+`x-subject_id`, the component's identity facets and a unique local id
+(`q001`, `q002`, ...). The source platform answers with one `sources-answer`
+per query, preserving the id. `--offline` is explicit: the query is a pure
+local filter and never fetches.
 
-A software question names exactly one identity per line: the saved
-`product_id`, the scanner's CPE, or its product name. When the first question
-is not found or fails, the next is used; a matched or ambiguous answer is
-final. kb resolves product and CPE aliases; assetcheck does not carry those
-tables.
+An answer's status decides the evidence:
+
+| Status | Assetcheck |
+| --- | --- |
+| `matched` | Uses `eol_date` as the support end and `support_status` as the phase. |
+| `stale` | A reason with the assertion date and age; the facts are not support evidence. |
+| `offline` | A reason that local data is missing or needs a refresh; not support evidence. |
+| `ambiguous` | Candidates become `action=review`; `resolve` may save one. |
+| `unmatched` / `not-covered` / `unavailable` | A reason that the source has no answer; unknown, not supported and not clean. |
+| `error` | A lookup failure, never a clean result. |
+
+A source that was not asked leaves the evidence absent. `--knowledgebase` is
+removed: it now exits 2 with a message naming `--sources`. The knowledgebase
+lifecycle command itself is removed by plan step 02.7.
 
 `--vulnx` runs:
 
@@ -137,8 +151,7 @@ temporary shell script, so no service or network is needed.
 
 ## Not in this step
 
-kb owns the product and CPE aliases that map scanner names to lifecycle
-names. A component with a saved `product_id` asks about that; otherwise a CPE
-is asked for first, and a component with only a product name asks by that
-name. `check` does not write to the inventory and no TUI is added. Reporting
-and verification remain the inventory's work.
+The source platform owns canonical subjects, aliases and match decisions;
+assetcheck sends the identity facets and saves only the answers a person
+confirms. `check` does not write to the inventory and no TUI is added.
+Reporting and verification remain the inventory's work.
