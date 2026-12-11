@@ -29,4 +29,15 @@ go vet ./...
 echo "== tests"
 go test -count=1 ./...
 
+echo "== conformance"
+runner=${CHAINKIT_CONFORMANCE:-../chainkit/conformance/conformance.py}
+[ -f "$runner" ] || fail "chainkit conformance runner not found; set CHAINKIT_CONFORMANCE"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+go build -o "$tmp/assetcheck" ./cmd/assetcheck
+python3 "$runner" "$tmp/assetcheck" --spec "${runner%/*}/specs/assetcheck.json" --allow-blocked
+
+echo "== packaging"
+scripts/test-packaging.sh
+
 echo "all checks passed"

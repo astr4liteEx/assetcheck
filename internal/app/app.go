@@ -19,8 +19,9 @@ import (
 	"github.com/astr4liteEx/assetcheck/internal/command"
 )
 
-// Version is a development build's version.
-const Version = "dev"
+// Version is a development build's version; the shared release script stamps
+// it from the tag.
+var Version = "dev"
 
 // NewTool describes the command once.
 func NewTool() *cli.Tool {
