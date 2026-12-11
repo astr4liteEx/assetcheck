@@ -50,7 +50,10 @@ leaves the member out rather than emitting an empty or invented answer. This
 is what gives `assetlist summary` a live producer for its CVE and EoL columns.
 `reasons` is never empty; a clean vulnerability answer is `action=review` while
 support and the installed version are unproven. The contract is schema version
-2; see `schema/assetcycle-assessment.schema.json`.
+2; see `schema/assetcycle-assessment.schema.json`. Its `kind` and `$id` keep
+the historical `assetcycle` name as stable identifiers: a rename or alias needs
+evidence from each consumer (stored assessments, `assetlist import`, `$id`
+resolvers) and a tested migration.
 
 ### Exit status
 

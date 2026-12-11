@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/astr4liteEx/assetcycle/schema/assetcycle-assessment.schema.json",
-  "title": "assetcycle assessment",
-  "description": "One judge verdict about one exact component identity, as check emits it. Schema version 2 carries the inventory asset context, the scanner observations the judgement used, and, when a source answered with them, the support and vulnerability evidence behind the verdict.",
+  "title": "assetcheck assessment (historical kind assetcycle-assessment)",
+  "description": "One judge verdict about one exact component identity, as check emits it. The kind and $id keep the historical assetcycle name as a stable compatibility identifier. Schema version 2 carries the inventory asset context, the scanner observations the judgement used, and, when a source answered with them, the support and vulnerability evidence behind the verdict.",
   "type": "object",
   "properties": {
     "kind": {
