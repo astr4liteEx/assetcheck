@@ -109,6 +109,7 @@ type inventoryView struct {
 	Protocol      record.Protocol        `json:"protocol"`
 	Identity      *inventoryIdentityView `json:"identity"`
 	Asset         *inventoryAssetView    `json:"asset"`
+	ViewVersion   int                    `json:"view_version"`
 }
 
 // inventoryAssetView is the asset context `assetlist component get` adds.
@@ -145,6 +146,9 @@ func inventoryComponent(rec record.Rec) (subject, error) {
 	var view inventoryView
 	if err := rec.Decode(&view, 1); err != nil {
 		return subject{}, err
+	}
+	if view.ViewVersion > 1 {
+		return subject{}, fmt.Errorf("component get view version %d is not known to this version", view.ViewVersion)
 	}
 	if view.ID == "" && view.Identity == nil && view.Type == "" {
 		return subject{}, errors.New("assetlist component has no id or identity")

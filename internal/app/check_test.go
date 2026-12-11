@@ -425,3 +425,16 @@ func TestCheckCleanVulnerabilityIsACompleteReview(t *testing.T) {
 		t.Errorf("reasons = %s", text)
 	}
 }
+
+func TestCheckRefusesAnUnknownComponentViewVersion(t *testing.T) {
+	input := `{"kind":"inventory-component","schema_version":1,"view_version":2,"id":"C-001","type":"software","product":"Example Reader","version":"1.4.0"}`
+	stdout, _, code := runCheck(t, input, app.CheckOptions{})
+	if code != 1 {
+		t.Fatalf("exit = %d, want 1", code)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 1 || lines[0]["kind"] != "problem" ||
+		!strings.Contains(fmt.Sprint(lines[0]["message"]), "view version 2") {
+		t.Fatalf("output = %#v, want one unknown view version problem", lines)
+	}
+}
