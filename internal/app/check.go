@@ -42,7 +42,8 @@ func Check(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts 
 			subjectItem = append(subjectItem, i)
 		}
 	}
-	observations := observationsByProduct(items)
+	observations := allObservations(items)
+	byComponent := observationsByComponent(items)
 
 	var own []record.Problem
 	for _, it := range items {
@@ -71,9 +72,10 @@ func Check(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts 
 
 	assessments := make([]assessment.Assessment, len(subjects))
 	for i, component := range subjects {
+		related := relatedObservations(component, observations, byComponent)
 		request := evidence.Request{
 			Subject:      component.component,
-			Observations: relatedObservations(observations, component.component),
+			Observations: related,
 		}
 		sources := []evidence.Source{evidence.Scanner{}}
 		if queries := kbBySubject[i]; len(queries) > 0 {
@@ -114,13 +116,26 @@ func Check(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opts 
 			own = append(own, *problem("-", 0, "source", "%s: %s", sourceProblem.Source, sourceProblem.Message))
 		}
 		verdict := judge.Judge(component.component, result.Evidence, now)
-		assessments[i] = assessment.Assessment{
+		if len(verdict.Reasons) == 0 {
+			// The judge always adds a reason, but the record contract is
+			// minItems 1: do not let a future branch emit an empty array.
+			verdict.Reasons = []string{"there is not enough information to conclude"}
+		}
+		emitted := assessment.Assessment{
 			Kind: assessment.Kind, SchemaVersion: assessment.SchemaVersion,
 			SubjectID: component.id, Subject: component.component,
+			Asset: component.asset,
+			Evidence: &assessment.Evidence{
+				Observations: append([]record.Observation{}, related...),
+			},
 			Outdated: verdict.Outdated, Unsupported: verdict.Unsupported,
 			Action: verdict.Action, Latest: verdict.Latest, Reasons: verdict.Reasons,
 			AssessedAt: now.UTC().Format(time.RFC3339),
 		}
+		if err := emitted.Validate(); err != nil {
+			own = append(own, *problem("-", 0, "assessment", "%v", err))
+		}
+		assessments[i] = emitted
 	}
 
 	next := 0

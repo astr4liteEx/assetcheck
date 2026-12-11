@@ -336,3 +336,105 @@ func TestCheckUsesVulnxEvidence(t *testing.T) {
 		t.Errorf("reasons = %s", reasons)
 	}
 }
+
+// inventoryComponentA is one `assetlist component get` record with the asset
+// context and the computed identity on host A.
+const inventoryComponentA = `{"kind":"inventory-component","schema_version":1,"id":"C-002","type":"software","asset_id":"A-001","service_id":"SVC-001","asset":{"id":"A-001","service_id":"SVC-001","hostname":"web01.example.test","ips":["192.0.2.10"],"macs":["00:00:5e:00:53:10"],"site":"hq","type":"server"},"identity":{"asset_id":"A-001","service_id":"SVC-001","product":"Apache Tomcat","version":"8.5.63","cpe":"cpe:/a:apache:tomcat","path":"/opt/tomcat","port":8080,"protocol":"tcp"}}`
+const inventoryComponentB = `{"kind":"inventory-component","schema_version":1,"id":"C-003","type":"software","asset_id":"A-002","asset":{"id":"A-002","hostname":"web02.example.test","ips":["192.0.2.11"],"type":"server"},"identity":{"asset_id":"A-002","product":"Apache Tomcat","version":"8.5.63","cpe":"cpe:/a:apache:tomcat","path":"/opt/tomcat","port":8080,"protocol":"tcp"}}`
+const inventoryObservationA = `{"kind":"observation","schema_version":1,"scanner":"nessus","check_id":"plugin-1234","title":"Tomcat version is vulnerable","target":{"host":"web01.example.test","ip":"192.0.2.10","port":8080,"protocol":"tcp"},"severity":"high","cve":["CVE-2026-0001"],"product":{"name":"Apache Tomcat","cpe":"cpe:/a:apache:tomcat","version":"8.5.63","fixed_version":"8.5.64"},"component_id":"C-002","observation_id":"O-003"}`
+
+// TestCheckPreservesAssetContextAndRelatedEvidence is the C2 hand-off case:
+// two components share a product and version, but only host A's observation
+// concerns host A's component. The assessment must keep the asset context and
+// the exact observation it used, and host B must not inherit A's evidence.
+func TestCheckPreservesAssetContextAndRelatedEvidence(t *testing.T) {
+	input := inventoryComponentA + "\n" + inventoryObservationA + "\n" + inventoryComponentB + "\n"
+	stdout, stderr, code := runCheck(t, input, app.CheckOptions{})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0\nstderr: %s", code, stderr)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 2 {
+		t.Fatalf("output = %#v", lines)
+	}
+	byID := map[string]map[string]any{}
+	for _, line := range lines {
+		id, _ := line["subject_id"].(string)
+		byID[id] = line
+	}
+	a := byID["C-002"]
+	if a == nil || a["schema_version"] != float64(2) {
+		t.Fatalf("assessment A = %#v", a)
+	}
+	asset, _ := a["asset"].(map[string]any)
+	if asset == nil || asset["id"] != "A-001" || asset["service_id"] != "SVC-001" ||
+		asset["hostname"] != "web01.example.test" {
+		t.Errorf("asset context = %#v", asset)
+	}
+	evidence, _ := a["evidence"].(map[string]any)
+	observations, _ := evidence["observations"].([]any)
+	if len(observations) != 1 {
+		t.Fatalf("evidence = %#v, want one observation", evidence)
+	}
+	observation, _ := observations[0].(map[string]any)
+	if observation["check_id"] != "plugin-1234" || observation["component_id"] != "C-002" ||
+		observation["observation_id"] != "O-003" {
+		t.Errorf("evidence observation = %#v", observation)
+	}
+	product, _ := observation["product"].(map[string]any)
+	if product == nil || product["name"] != "Apache Tomcat" {
+		t.Errorf("evidence product = %#v", product)
+	}
+	b := byID["C-003"]
+	if b == nil {
+		t.Fatalf("no assessment for host B: %#v", lines)
+	}
+	evidenceB, _ := b["evidence"].(map[string]any)
+	observationsB, _ := evidenceB["observations"].([]any)
+	if len(observationsB) != 0 {
+		t.Errorf("host B inherited host A's evidence: %#v", evidenceB)
+	}
+}
+
+func TestCheckCleanVulnerabilityIsACompleteReview(t *testing.T) {
+	component := `{"kind":"component","schema_version":1,"type":"software","product":"Example Reader","version":"1.4.0.0","cpe":"cpe:/a:example:reader:1.4.0"}`
+	vulnx := &command.Vulnx{Command: "fake-vulnx", Run: func(context.Context, string, []string, []byte) ([]byte, []byte, int, error) {
+		return []byte(`{"items":[{"input":"cpe:/a:example:reader:1.4.0","status":"clean","seen":"version","advisories":0}]}`), nil, 0, nil
+	}}
+	stdout, stderr, code := runCheck(t, component, app.CheckOptions{Vulnx: vulnx})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0\nstderr: %s", code, stderr)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 1 {
+		t.Fatalf("output = %#v", lines)
+	}
+	assessment := lines[0]
+	if assessment["schema_version"] != float64(2) {
+		t.Errorf("schema_version = %v, want 2", assessment["schema_version"])
+	}
+	if assessment["action"] != "review" {
+		t.Errorf("action = %v, want review", assessment["action"])
+	}
+	reasons, _ := assessment["reasons"].([]any)
+	if len(reasons) == 0 {
+		t.Fatalf("reasons = %#v, want at least one", assessment["reasons"])
+	}
+	text := fmt.Sprint(reasons)
+	if !strings.Contains(text, "no matching CVEs") || !strings.Contains(text, "unproven") {
+		t.Errorf("reasons = %s", text)
+	}
+}
+
+func TestCheckRefusesAnUnknownComponentViewVersion(t *testing.T) {
+	input := `{"kind":"inventory-component","schema_version":1,"view_version":2,"id":"C-001","type":"software","product":"Example Reader","version":"1.4.0"}`
+	stdout, _, code := runCheck(t, input, app.CheckOptions{})
+	if code != 1 {
+		t.Fatalf("exit = %d, want 1", code)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 1 || lines[0]["kind"] != "problem" ||
+		!strings.Contains(fmt.Sprint(lines[0]["message"]), "view version 2") {
+		t.Fatalf("output = %#v, want one unknown view version problem", lines)
+	}
+}

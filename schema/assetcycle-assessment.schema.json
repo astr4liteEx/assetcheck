@@ -2,14 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/astr4liteEx/assetcycle/schema/assetcycle-assessment.schema.json",
   "title": "assetcycle assessment",
-  "description": "One judge verdict about one exact component identity, as check emits it.",
+  "description": "One judge verdict about one exact component identity, as check emits it. Schema version 2 carries the inventory asset context and the scanner observations the judgement used.",
   "type": "object",
   "properties": {
     "kind": {
       "const": "assetcycle-assessment"
     },
     "schema_version": {
-      "const": 1
+      "const": 2
     },
     "subject_id": {
       "type": "string",
@@ -32,6 +32,70 @@
       "required": ["kind", "schema_version", "type"],
       "additionalProperties": true
     },
+    "asset": {
+      "type": "object",
+      "description": "The inventory asset and service the component belongs to.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "service_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hostname": {
+          "type": "string",
+          "minLength": 1
+        },
+        "aliases": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        },
+        "ips": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        },
+        "macs": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        },
+        "site": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "description": "Scanner evidence the judge used. Observations are shared observation records, including the component_id and observation_id extras that keep the inventory relation.",
+      "properties": {
+        "observations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "observation"
+              },
+              "schema_version": {
+                "const": 1
+              }
+            },
+            "required": ["kind", "schema_version"],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": ["observations"],
+      "additionalProperties": false
+    },
     "outdated": {
       "enum": ["yes", "no", "unknown"]
     },
@@ -47,6 +111,7 @@
     },
     "reasons": {
       "type": "array",
+      "minItems": 1,
       "items": {
         "type": "string",
         "minLength": 1
@@ -61,6 +126,7 @@
     "kind",
     "schema_version",
     "subject",
+    "evidence",
     "outdated",
     "unsupported",
     "action",

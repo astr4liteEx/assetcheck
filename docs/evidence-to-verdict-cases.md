@@ -1,8 +1,9 @@
 # Evidence-to-verdict cases
 
 Status: prepared 2026-12-09 for step 7.1 under the phase-7 exception, then
-implemented as the acceptance table for the pure judge. Every case is a test
-in `internal/judge/judge_test.go`, at the fixed evaluation date below. The
+implemented as the acceptance table for the pure judge; case C01 was added by
+step 01.1 for the clean-only vulnerability answer. Every case is a test in
+`internal/judge/judge_test.go`, at the fixed evaluation date below. The
 table still does **not** define the evidence sources or CLI: steps 7.2 and 7.3
 add those around the judge.
 
@@ -102,6 +103,17 @@ support.
 | X04 | Debian 11.6 | kb: general support ended 2026-08-31; an extended phase is named with no end date; latest 11.11 | outdated yes; unsupported unless-extended; action review; latest 11.11 | general support ended; the extension's end is unknown; do not claim yes or assume it runs | ER assetcheck 7; ADR 0002 |
 | X05 | Firefox 115.0 | kb: general support ends 2027-01-01, extended support ends 2030-01-01, latest 115.47.0 | outdated yes; unsupported no; action update; latest 115.47.0 | general support still current; extension is not active yet; 115.0 is older than 115.47.0 | X01 boundary; B03 |
 | X06 | Cisco C2960X (hardware) | kb: end of life, vendor support ended 2025-06-30, replacement C9200L | outdated yes; unsupported yes; action replace; latest C9200L | vendor support ended; C9200L is the replacement | B11 plus ended support; `action` hardware branch |
+
+## Clean vulnerability answers
+
+A vulnerability source can return a usable answer with zero matches. That is
+positive evidence about the scanned dataset, but it does not prove support or
+that the installed version is current. The action is `review` while those
+answers are unknown, and the reason says why.
+
+| ID | Subject | Evidence | Expected verdict | Must say | Provenance |
+| --- | --- | --- | --- | --- | --- |
+| C01 | Example Reader 1.4.0.0 | vulnx: clean, seen at the version, zero matching CVEs; no lifecycle or scanner evidence | outdated unknown; unsupported unknown; action review | no matching CVEs; support and outdated are unproven; review | U5/A4; review 2.6 P2 |
 
 ## Disagreeing sources
 
