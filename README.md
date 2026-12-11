@@ -38,8 +38,12 @@ assetlist component get | assetcheck resolve --sources sources | assetlist impor
   is the version 2 assessment contract, including the optional `support` and
   `vulnx` evidence members; the resolution record is described by
   [`schema/assetcheck-resolution.schema.json`](schema/assetcheck-resolution.schema.json).
-  The assessment kind `assetcycle-assessment` and its schema `$id` are the
-  stable historical identifiers; they are not renamed to match the project.
+  The assessment kind `assetcycle-assessment` and its `assetcycle/` schema
+  `$id` are stable historical identifiers; they are not renamed to match the
+  project. Renaming one, or adding a new alias, needs per-consumer evidence:
+  stored assessments, assetlist's import switch and any documented `$id`
+  resolver must each show the old name is used and accept a tested migration.
+  No global rename is approved (U2/S22).
 - [`scripts/check.sh`](scripts/check.sh) runs the case table check, format,
   build, vet and tests.
 
