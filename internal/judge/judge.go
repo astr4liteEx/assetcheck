@@ -43,6 +43,10 @@ type Evidence struct {
 	Vulnerabilities *Vulnerabilities
 	LookupError     string
 	Candidates      []string
+	// Notes are source status reasons that explain why no lifecycle evidence
+	// is available: stale, offline, not covered or unavailable. They are
+	// reasons, not findings.
+	Notes []string
 }
 
 // Lifecycle is the support and release evidence a lifecycle source returned.
@@ -119,7 +123,7 @@ func Judge(subject record.Component, evidence Evidence, now time.Time) Verdict {
 
 	if len(evidence.Candidates) > 0 {
 		verdict.Action = ActionReview
-		add("kb found %s (%s); the check does not prompt; a person must resolve the product with resolve",
+		add("the lifecycle source found %s (%s); the check does not prompt; a person must resolve the product with resolve",
 			count(len(evidence.Candidates), "possible match", "possible matches"), strings.Join(evidence.Candidates, ", "))
 		verdict.Reasons = reasons
 		return verdict
@@ -187,7 +191,10 @@ func Judge(subject record.Component, evidence Evidence, now time.Time) Verdict {
 		add("%s", why)
 	}
 	if evidence.LookupError != "" {
-		add("kb lookup failed: %s", evidence.LookupError)
+		add("the lifecycle source lookup failed: %s", evidence.LookupError)
+	}
+	for _, note := range evidence.Notes {
+		add("%s", note)
 	}
 
 	lifeAnswer := ""
@@ -265,7 +272,7 @@ func Judge(subject record.Component, evidence Evidence, now time.Time) Verdict {
 	case scannerSupport:
 		verdict.Unsupported = Yes
 		if evidence.Lifecycle == nil && evidence.LookupError == "" {
-			add("no kb record does not imply support")
+			add("no lifecycle record does not imply support")
 		}
 		if evidence.LookupError != "" {
 			add("a lookup failure is not a contrary support claim; no review is needed for it")
@@ -308,7 +315,7 @@ func Judge(subject record.Component, evidence Evidence, now time.Time) Verdict {
 	}
 
 	if missingCount > 0 && evidence.Lifecycle != nil && evidence.Lifecycle.Latest != "" {
-		add("kb's latest %s does not deny a newer fix", evidence.Lifecycle.Latest)
+		add("the lifecycle source's latest %s does not deny a newer fix", evidence.Lifecycle.Latest)
 	}
 
 	fixed := highestVersion(highestVersion(missingFixed, vulnerableFixed), vulnerabilityFixed)
@@ -380,58 +387,58 @@ func Judge(subject record.Component, evidence Evidence, now time.Time) Verdict {
 func softwareSupport(lifecycle *Lifecycle, today string) (string, string) {
 	if lifecycle.SupportEnds == "" {
 		if lifecycle.EndOfLife {
-			return Yes, "kb says the product is end of life"
+			return Yes, "the lifecycle source says the product is end of life"
 		}
 		return "", ""
 	}
 	ended, ok := endedBy(today, lifecycle.SupportEnds)
 	if !ok {
-		return "", fmt.Sprintf("kb's support end %s cannot be read", lifecycle.SupportEnds)
+		return "", fmt.Sprintf("the lifecycle source's support end %s cannot be read", lifecycle.SupportEnds)
 	}
 	if !ended {
 		if lifecycle.Extended {
-			return No, fmt.Sprintf("kb says general support still current until %s; extension is not active yet", lifecycle.SupportEnds)
+			return No, fmt.Sprintf("the lifecycle source says general support is still current until %s; the extension is not active yet", lifecycle.SupportEnds)
 		}
-		return No, "kb says supported until " + lifecycle.SupportEnds
+		return No, "the lifecycle source says supported until " + lifecycle.SupportEnds
 	}
 	if !lifecycle.Extended {
-		return Yes, "kb says support ended " + lifecycle.SupportEnds
+		return Yes, "the lifecycle source says support ended " + lifecycle.SupportEnds
 	}
 	if lifecycle.ExtendedEnds == "" {
-		return UnlessExtended, fmt.Sprintf("kb says general support ended %s; the extension's end is unknown; do not claim yes or assume it runs", lifecycle.SupportEnds)
+		return UnlessExtended, fmt.Sprintf("the lifecycle source says general support ended %s; the extension's end is unknown; do not claim yes or assume it runs", lifecycle.SupportEnds)
 	}
 	extensionEnded, ok := endedBy(today, lifecycle.ExtendedEnds)
 	if !ok {
-		return UnlessExtended, fmt.Sprintf("kb says general support ended %s; the extension's end cannot be read; do not claim yes or assume it runs", lifecycle.SupportEnds)
+		return UnlessExtended, fmt.Sprintf("the lifecycle source says general support ended %s; the extension's end cannot be read; do not claim yes or assume it runs", lifecycle.SupportEnds)
 	}
 	if extensionEnded {
 		if lifecycle.ExtendedEnds == today {
-			return Yes, fmt.Sprintf("kb says general support ended %s; extended support ends today and is treated as ended; both support phases ended", lifecycle.SupportEnds)
+			return Yes, fmt.Sprintf("the lifecycle source says general support ended %s; extended support ends today and is treated as ended; both support phases ended", lifecycle.SupportEnds)
 		}
-		return Yes, fmt.Sprintf("kb says general support ended %s; extended support ended %s; both support phases ended", lifecycle.SupportEnds, lifecycle.ExtendedEnds)
+		return Yes, fmt.Sprintf("the lifecycle source says general support ended %s; extended support ended %s; both support phases ended", lifecycle.SupportEnds, lifecycle.ExtendedEnds)
 	}
-	return UnlessExtended, fmt.Sprintf("kb says general support ended %s; paid extended support runs to %s; a person must accept or reject the extension", lifecycle.SupportEnds, lifecycle.ExtendedEnds)
+	return UnlessExtended, fmt.Sprintf("the lifecycle source says general support ended %s; paid extended support runs to %s; a person must accept or reject the extension", lifecycle.SupportEnds, lifecycle.ExtendedEnds)
 }
 
 func hardwareSupport(lifecycle *Lifecycle, today string) (string, string) {
 	if lifecycle.SupportEnds != "" {
 		ended, ok := endedBy(today, lifecycle.SupportEnds)
 		if !ok {
-			return "", fmt.Sprintf("kb's vendor support end %s cannot be read", lifecycle.SupportEnds)
+			return "", fmt.Sprintf("the lifecycle source's vendor support end %s cannot be read", lifecycle.SupportEnds)
 		}
 		if ended {
-			return Yes, "kb says vendor support ended " + lifecycle.SupportEnds
+			return Yes, "the lifecycle source says vendor support ended " + lifecycle.SupportEnds
 		}
-		return No, fmt.Sprintf("kb says supported until %s; still supported until %s", lifecycle.SupportEnds, lifecycle.SupportEnds)
+		return No, fmt.Sprintf("the lifecycle source says supported until %s; still supported until %s", lifecycle.SupportEnds, lifecycle.SupportEnds)
 	}
 	switch lifecycle.HardwareStatus {
 	case "end_of_life":
-		return Yes, "kb says the vendor lists it as end of life"
+		return Yes, "the lifecycle source says the vendor lists it as end of life"
 	case "supported", "announced":
-		return No, "kb says supported; the vendor still supports it"
+		return No, "the lifecycle source says supported; the vendor still supports it"
 	}
 	if lifecycle.EndOfLife {
-		return Yes, "kb says the vendor lists it as end of life"
+		return Yes, "the lifecycle source says the vendor lists it as end of life"
 	}
 	return "", ""
 }

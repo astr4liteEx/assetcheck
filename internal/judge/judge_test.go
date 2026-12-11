@@ -120,7 +120,7 @@ func cases() []testCase {
 			evidence:     judge.Evidence{Observations: []judge.Observation{unsupported("")}},
 			wantOutdated: judge.Unknown, wantUnsupported: judge.Yes, wantAction: judge.ActionUpgrade,
 			wantLatest: "", checkLatest: true,
-			mustSay: []string{"scanner says", "vendor support ended", "no kb record does not imply support"},
+			mustSay: []string{"scanner says", "vendor support ended", "no lifecycle record does not imply support"},
 		},
 		{
 			id: "B08", subject: software("Example Reader", "1.4.0.0"),
@@ -226,7 +226,7 @@ func cases() []testCase {
 			evidence:     judge.Evidence{Lifecycle: extendedSupport("2027-01-01", "2030-01-01", "115.47.0")},
 			wantOutdated: judge.Yes, wantUnsupported: judge.No, wantAction: judge.ActionUpdate,
 			wantLatest: "115.47.0", checkLatest: true,
-			mustSay: []string{"general support still current", "extension is not active yet", "115.0 is older than 115.47.0"},
+			mustSay: []string{"general support is still current", "extension is not active yet", "115.0 is older than 115.47.0"},
 		},
 		{
 			id: "X06", subject: hardware("C2960X"),
@@ -243,7 +243,7 @@ func cases() []testCase {
 			},
 			wantOutdated: judge.No, wantUnsupported: judge.Yes, wantAction: judge.ActionReview,
 			wantLatest: "8.5.62", checkLatest: true,
-			mustSay: []string{"scanner says support ended 2025-01-01", "kb says supported until 2027-06-30", "the sources disagree"},
+			mustSay: []string{"scanner says support ended 2025-01-01", "the lifecycle source says supported until 2027-06-30", "the sources disagree"},
 		},
 		{
 			id: "D02", subject: software("Debian", "11.6"),
@@ -263,7 +263,7 @@ func cases() []testCase {
 			},
 			wantOutdated: judge.No, wantUnsupported: judge.Yes, wantAction: judge.ActionReview,
 			wantLatest: "", checkLatest: true,
-			mustSay: []string{"scanner says support ended 2025-06-30", "kb says supported until 2027-10-31", "do not replace automatically while they disagree"},
+			mustSay: []string{"scanner says support ended 2025-06-30", "the lifecycle source says supported until 2027-10-31", "do not replace automatically while they disagree"},
 		},
 		{
 			id: "D04", subject: software("Apache Tomcat", "8.5.62"),
@@ -302,11 +302,11 @@ func cases() []testCase {
 			id: "D07", subject: software("Apache Tomcat", "8.5.62"),
 			evidence: judge.Evidence{
 				Observations: []judge.Observation{unsupported("")},
-				LookupError:  "kb did not answer",
+				LookupError:  "the lifecycle source did not answer",
 			},
 			wantOutdated: judge.Unknown, wantUnsupported: judge.Yes, wantAction: judge.ActionUpgrade,
 			wantLatest: "", checkLatest: true,
-			mustSay: []string{"scanner says support ended", "kb lookup failed", "lookup failure is not a contrary support claim"},
+			mustSay: []string{"scanner says support ended", "the lifecycle source lookup failed", "lookup failure is not a contrary support claim"},
 		},
 	}
 }

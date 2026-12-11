@@ -43,22 +43,28 @@ func output(t *testing.T, text string) []map[string]any {
 	return out
 }
 
-func fakeKB(t *testing.T, answer func(id string) string, seen *[]string) *command.KB {
+func fakeSources(t *testing.T, answer func(id string) string, seen *[]string) *command.Sources {
 	t.Helper()
-	return &command.KB{Command: "fake-kb", Run: func(_ context.Context, _ string, _ []string, stdin []byte) ([]byte, []byte, int, error) {
+	return &command.Sources{Command: "fake-sources", Run: func(_ context.Context, _ string, _ []string, stdin []byte) ([]byte, []byte, int, error) {
 		var out strings.Builder
 		for _, line := range strings.Split(strings.TrimSpace(string(stdin)), "\n") {
 			var query struct {
-				ID      string `json:"id"`
-				Product string `json:"product"`
-				Version string `json:"version"`
-				Model   string `json:"model"`
+				ID       string `json:"id"`
+				Identity struct {
+					Product   string `json:"product"`
+					Version   string `json:"version"`
+					Model     string `json:"model"`
+					CPE       string `json:"cpe"`
+					ProductID string `json:"product_id"`
+					Release   string `json:"release"`
+				} `json:"identity"`
+				SubjectID string `json:"x-subject_id"`
 			}
 			if err := json.Unmarshal([]byte(line), &query); err != nil {
 				t.Fatalf("query is not readable: %v: %s", err, line)
 			}
 			if seen != nil {
-				*seen = append(*seen, fmt.Sprintf("%s|%s|%s|%s", query.ID, query.Product, query.Version, query.Model))
+				*seen = append(*seen, fmt.Sprintf("%s|%s|%s|%s|%s|%s|%s", query.ID, query.Identity.Product, query.Identity.Version, query.Identity.Model, query.Identity.CPE, query.Identity.ProductID, query.SubjectID))
 			}
 			if text := answer(query.ID); text != "" {
 				out.WriteString(text)
@@ -69,12 +75,12 @@ func fakeKB(t *testing.T, answer func(id string) string, seen *[]string) *comman
 	}}
 }
 
-func matchedKB(id string) string {
-	return fmt.Sprintf(`{"kind":"kb-lifecycle-answer","schema_version":1,"id":%q,"outcome":"matched","product":{"id":"p","name":"Example Server"},"release":{"id":"8.5","evidence":{"eolFrom":"2030-01-01","latest":{"name":"8.5.63"}}}}`, id)
+func matchedSources(id string) string {
+	return fmt.Sprintf(`{"kind":"sources-answer","schema_version":1,"id":%q,"status":"matched","checked_at":"2026-12-08T12:00:00Z","facts":[{"kind":"sources-fact","schema_version":1,"id":"fact-1","subject_id":"sub-test","predicate":"eol_date","value":"2030-01-01","unit":"date","as_of":"2026-12-01","status":"current"},{"kind":"sources-fact","schema_version":1,"id":"fact-2","subject_id":"sub-test","predicate":"support_status","value":"supported","unit":"status","as_of":"2026-12-01","status":"current"}]}`, id)
 }
 
-func ambiguousKB(id string) string {
-	return fmt.Sprintf(`{"kind":"kb-lifecycle-answer","schema_version":1,"id":%q,"outcome":"ambiguous","candidates":[{"product":{"id":"example-os","name":"Example OS"},"release":"11-23h2-w","label":"workstation"},{"product":{"id":"example-os","name":"Example OS"},"release":"11-23h2-e","label":"enterprise"}]}`, id)
+func ambiguousSources(id string) string {
+	return fmt.Sprintf(`{"kind":"sources-answer","schema_version":1,"id":%q,"status":"ambiguous","checked_at":"2026-12-08T12:00:00Z","reason":"more than one source entity is tied","candidates":[{"entity_id":"sent-os-w","name":"Example OS","release":"11-23h2-w","product_id":"example-os"},{"entity_id":"sent-os-e","name":"Example OS","release":"11-23h2-e","product_id":"example-os"}]}`, id)
 }
 
 func TestCheckNeverPromptsAndPassesUpstreamProblems(t *testing.T) {
@@ -107,7 +113,7 @@ func TestCheckNeverPromptsAndPassesUpstreamProblems(t *testing.T) {
 
 func TestCheckAmbiguousIsReviewAndDoesNotBlock(t *testing.T) {
 	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11"}`
-	stdout, _, code := runCheck(t, input, app.CheckOptions{KB: fakeKB(t, ambiguousKB, nil)})
+	stdout, _, code := runCheck(t, input, app.CheckOptions{Sources: fakeSources(t, ambiguousSources, nil)})
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0", code)
 	}
@@ -125,17 +131,17 @@ func TestCheckBatchesUniqueIDsAndUsesSavedAnswers(t *testing.T) {
 	var seen []string
 	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11","product_id":"example-os","release":"11-23h2-e"}` + "\n" +
 		serverComponent
-	opts := app.CheckOptions{KB: fakeKB(t, matchedKB, &seen)}
+	opts := app.CheckOptions{Sources: fakeSources(t, matchedSources, &seen)}
 	if _, _, code := runCheck(t, input, opts); code != 0 {
 		t.Fatalf("exit = %d, want 0", code)
 	}
 	if len(seen) != 2 {
 		t.Fatalf("queries = %#v, want two", seen)
 	}
-	if !strings.HasPrefix(seen[0], "q1|example-os|11-23h2-e|") {
+	if !strings.HasPrefix(seen[0], "q001||11-23h2-e|||example-os|") {
 		t.Errorf("first query = %s, want saved product and release", seen[0])
 	}
-	if !strings.HasPrefix(seen[1], "q2|Example Server|8.5.62|") {
+	if !strings.HasPrefix(seen[1], "q002|Example Server|8.5.62|||") {
 		t.Errorf("second query = %s", seen[1])
 	}
 	ids := map[string]bool{}
@@ -148,9 +154,9 @@ func TestCheckBatchesUniqueIDsAndUsesSavedAnswers(t *testing.T) {
 	}
 }
 
-func TestCheckSendsScannerIdentitiesForKBToResolve(t *testing.T) {
+func TestCheckSendsTheWholeIdentityToSources(t *testing.T) {
 	var queries []map[string]any
-	kb := &command.KB{Command: "fake-kb", Run: func(_ context.Context, _ string, _ []string, stdin []byte) ([]byte, []byte, int, error) {
+	sources := &command.Sources{Command: "fake-sources", Run: func(_ context.Context, _ string, _ []string, stdin []byte) ([]byte, []byte, int, error) {
 		var out strings.Builder
 		for _, line := range strings.Split(strings.TrimSpace(string(stdin)), "\n") {
 			var query map[string]any
@@ -158,37 +164,31 @@ func TestCheckSendsScannerIdentitiesForKBToResolve(t *testing.T) {
 				t.Fatalf("query is not readable: %v", err)
 			}
 			queries = append(queries, query)
-			if query["cpe"] != nil {
-				// The scanner's CPE is not in this invented dataset; the
-				// product name is the fallback question.
-				fmt.Fprintf(&out, `{"kind":"kb-lifecycle-answer","schema_version":1,"id":%q,"outcome":"not-found"}`+"\n", query["id"])
-				continue
-			}
-			fmt.Fprintf(&out, `{"kind":"kb-lifecycle-answer","schema_version":1,"id":%q,"outcome":"matched","product":{"id":"example-reader","name":"Example Reader"},"release":{"id":"1.4","evidence":{"latest":{"name":"2.0.0"}}}}`+"\n", query["id"])
+			out.WriteString(matchedSources(query["id"].(string)))
+			out.WriteByte('\n')
 		}
 		return []byte(out.String()), nil, 0, nil
 	}}
 	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example Reader Suite","version":"1.4.0","cpe":"cpe:/a:example:reader-old:1.4.0"}` + "\n" +
 		`{"kind":"component","schema_version":1,"type":"software","product":"Example Reader Suite","version":"1.4.0"}`
-	stdout, _, code := runCheck(t, input, app.CheckOptions{KB: kb})
+	stdout, _, code := runCheck(t, input, app.CheckOptions{Sources: sources})
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0", code)
 	}
-	if len(queries) != 3 {
+	if len(queries) != 2 {
 		t.Fatalf("queries = %#v", queries)
 	}
-	if queries[0]["cpe"] != "cpe:/a:example:reader-old:1.4.0" || queries[0]["product"] != nil {
-		t.Errorf("CPE query = %#v, want only the scanner's CPE", queries[0])
+	first, _ := queries[0]["identity"].(map[string]any)
+	if first == nil || first["cpe"] != "cpe:/a:example:reader-old:1.4.0" || first["product"] != "Example Reader Suite" {
+		t.Errorf("first identity = %#v, want the scanner's CPE and product", first)
 	}
-	if queries[1]["product"] != "Example Reader Suite" || queries[1]["cpe"] != nil {
-		t.Errorf("fallback query = %#v, want the scanner's product name", queries[1])
-	}
-	if queries[2]["product"] != "Example Reader Suite" || queries[2]["cpe"] != nil {
-		t.Errorf("product-only query = %#v", queries[2])
+	second, _ := queries[1]["identity"].(map[string]any)
+	if second == nil || second["product"] != "Example Reader Suite" {
+		t.Errorf("second identity = %#v, want the scanner's product name", second)
 	}
 	lines := output(t, stdout)
-	if len(lines) != 2 || lines[0]["action"] != "update" || lines[1]["action"] != "update" {
-		t.Fatalf("both components should use the product answer: %#v", lines)
+	if len(lines) != 2 || lines[0]["unsupported"] != "no" || lines[1]["unsupported"] != "no" {
+		t.Fatalf("both components should use the source answer: %#v", lines)
 	}
 }
 
@@ -235,9 +235,9 @@ func TestCheckMalformedLineAndInventoryComponent(t *testing.T) {
 
 func TestCheckIsDeterministic(t *testing.T) {
 	input := serverComponent + "\n" + serverObservation + "\n" + upstreamProblem + "\n"
-	first, _, _ := runCheck(t, input, app.CheckOptions{KB: fakeKB(t, ambiguousKB, nil)})
+	first, _, _ := runCheck(t, input, app.CheckOptions{Sources: fakeSources(t, ambiguousSources, nil)})
 	for i := 0; i < 3; i++ {
-		again, _, _ := runCheck(t, input, app.CheckOptions{KB: fakeKB(t, ambiguousKB, nil)})
+		again, _, _ := runCheck(t, input, app.CheckOptions{Sources: fakeSources(t, ambiguousSources, nil)})
 		if again != first {
 			t.Fatalf("check is not deterministic:\n%s\n%s", first, again)
 		}
@@ -265,16 +265,16 @@ func TestCheckOnlyUpstreamProblemPassesAndExitsZero(t *testing.T) {
 func TestCheckDoesNotSendUnapprovedHardware(t *testing.T) {
 	input := `{"kind":"component","schema_version":1,"type":"hardware","manufacturer":"Example Networks","model":"Example Switch 2960"}`
 	called := false
-	kb := &command.KB{Command: "fake-kb", Run: func(context.Context, string, []string, []byte) ([]byte, []byte, int, error) {
+	sources := &command.Sources{Command: "fake-sources", Run: func(context.Context, string, []string, []byte) ([]byte, []byte, int, error) {
 		called = true
 		return nil, nil, 0, nil
 	}}
-	stdout, _, code := runCheck(t, input, app.CheckOptions{KB: kb})
+	stdout, _, code := runCheck(t, input, app.CheckOptions{Sources: sources})
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0", code)
 	}
 	if called {
-		t.Fatal("check sent an unapproved hardware model to kb")
+		t.Fatal("check sent an unapproved hardware model to sources")
 	}
 	lines := output(t, stdout)
 	if len(lines) != 2 || lines[0]["kind"] != "assetcycle-assessment" || lines[1]["kind"] != "problem" {
@@ -288,19 +288,19 @@ func TestCheckDoesNotSendUnapprovedHardware(t *testing.T) {
 func TestCheckSendsApprovedHardware(t *testing.T) {
 	input := `{"kind":"component","schema_version":1,"type":"hardware","manufacturer":"Example Networks","model":"Example Switch 2960","approved_model":"Example Switch 2960"}`
 	seen := []string{}
-	if _, _, code := runCheck(t, input, app.CheckOptions{KB: fakeKB(t, matchedKB, &seen)}); code != 0 {
+	if _, _, code := runCheck(t, input, app.CheckOptions{Sources: fakeSources(t, matchedSources, &seen)}); code != 0 {
 		t.Fatalf("exit = %d, want 0", code)
 	}
-	if len(seen) != 1 || !strings.HasSuffix(seen[0], "|Example Switch 2960") {
+	if len(seen) != 1 || !strings.Contains(seen[0], "|Example Switch 2960|") {
 		t.Fatalf("queries = %#v", seen)
 	}
 }
 
-func TestCheckKBFailureIsALookupErrorNotAProblem(t *testing.T) {
-	kb := &command.KB{Command: "fake-kb", Run: func(context.Context, string, []string, []byte) ([]byte, []byte, int, error) {
+func TestCheckSourceFailureIsALookupErrorNotAProblem(t *testing.T) {
+	sources := &command.Sources{Command: "fake-sources", Run: func(context.Context, string, []string, []byte) ([]byte, []byte, int, error) {
 		return nil, nil, 0, fmt.Errorf("exec: not found")
 	}}
-	stdout, _, code := runCheck(t, serverComponent, app.CheckOptions{KB: kb})
+	stdout, _, code := runCheck(t, serverComponent, app.CheckOptions{Sources: sources})
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0: the lookup failure is evidence, not check's failure", code)
 	}
@@ -308,7 +308,7 @@ func TestCheckKBFailureIsALookupErrorNotAProblem(t *testing.T) {
 	if len(lines) != 1 || lines[0]["kind"] != "assetcycle-assessment" {
 		t.Fatalf("output = %#v", lines)
 	}
-	if reasons := fmt.Sprint(lines[0]["reasons"]); !strings.Contains(reasons, "kb lookup failed") {
+	if reasons := fmt.Sprint(lines[0]["reasons"]); !strings.Contains(reasons, "lifecycle source lookup failed") {
 		t.Errorf("reasons = %s", reasons)
 	}
 }
@@ -342,13 +342,13 @@ func TestCheckUsesVulnxEvidence(t *testing.T) {
 // are carried in the assessment, exactly as assetlist import maps them.
 func TestCheckEmitsSupportAndVulnxEvidence(t *testing.T) {
 	component := `{"kind":"component","schema_version":1,"type":"software","product":"Apache Tomcat","version":"8.5.63","cpe":"cpe:/a:apache:tomcat"}`
-	kb := fakeKB(t, func(string) string {
-		return `{"kind":"kb-lifecycle-answer","schema_version":1,"id":"q1","outcome":"matched","product":{"id":"apache-tomcat","name":"Apache Tomcat"},"release":{"id":"8.5","evidence":{"eolFrom":"2027-06-30","eoesFrom":"2031-06-30","latest":{"name":"8.5.99"}}},"labels":{"eol":"general support","eoes":"extended support"}}`
+	sources := fakeSources(t, func(string) string {
+		return `{"kind":"sources-answer","schema_version":1,"id":"q001","status":"matched","checked_at":"2026-12-08T12:00:00Z","facts":[{"kind":"sources-fact","schema_version":1,"id":"fact-eol","predicate":"eol_date","value":"2027-06-30","unit":"date","as_of":"2026-12-01","status":"current"},{"kind":"sources-fact","schema_version":1,"id":"fact-status","predicate":"support_status","value":"supported","unit":"status","as_of":"2026-12-01","status":"current"}]}`
 	}, nil)
 	vulnx := &command.Vulnx{Command: "fake-vulnx", Run: func(context.Context, string, []string, []byte) ([]byte, []byte, int, error) {
 		return []byte(`{"items":[{"input":"cpe:/a:apache:tomcat","status":"affected","seen":"version","worst_severity":"high","advisories":3,"fixed_version":"8.5.64","known_exploited":["CVE-2099-0002"],"undetermined_total":1,"advisory_rows":[{"advisory_id":"ADV-1","cve":"CVE-2099-0001","severity":"high","cvss_score":7.5},{"advisory_id":"ADV-2","cve":"CVE-2099-0002","severity":"critical","cvss_score":9.8,"exploitation":{"known_exploited":true,"public_exploit":true}}]}]}`), nil, 0, nil
 	}}
-	stdout, stderr, code := runCheck(t, component, app.CheckOptions{KB: kb, Vulnx: vulnx})
+	stdout, stderr, code := runCheck(t, component, app.CheckOptions{Sources: sources, Vulnx: vulnx})
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0\nstderr: %s", code, stderr)
 	}
@@ -357,8 +357,11 @@ func TestCheckEmitsSupportAndVulnxEvidence(t *testing.T) {
 		t.Fatalf("output = %#v, want one version 2 assessment", lines)
 	}
 	support, _ := lines[0]["support"].(map[string]any)
-	if support == nil || support["phase"] != "general support" || support["ends"] != "2027-06-30" ||
-		support["extended"] != "extended support" || support["extended_ends"] != "2031-06-30" {
+	if support == nil || support["phase"] != "supported" || support["ends"] != "2027-06-30" {
+		t.Errorf("support = %#v", support)
+	}
+	if _, ok := support["extended_ends"]; ok {
+		t.Errorf("support invented an extended end the fact vocabulary does not carry: %#v", support)
 		t.Errorf("support = %#v", support)
 	}
 	vuln, _ := lines[0]["vulnx"].(map[string]any)
@@ -510,5 +513,49 @@ func TestCheckRefusesAnUnknownComponentViewVersion(t *testing.T) {
 	if len(lines) != 1 || lines[0]["kind"] != "problem" ||
 		!strings.Contains(fmt.Sprint(lines[0]["message"]), "view version 2") {
 		t.Fatalf("output = %#v, want one unknown view version problem", lines)
+	}
+}
+
+// TestCheckSourceStatusesAreReasons covers the stale, offline, not-covered
+// and unavailable answers: none may become a support claim or a clean result.
+func TestCheckSourceStatusesAreReasons(t *testing.T) {
+	component := `{"kind":"component","schema_version":1,"type":"software","product":"WidgetApp","version":"1.0"}`
+	cases := []struct {
+		status string
+		want   []string
+	}{
+		{"stale", []string{"stale", "2020-01-01"}},
+		{"offline", []string{"offline", "refresh is disabled"}},
+		{"not-covered", []string{"no enabled source covers"}},
+		{"unavailable", []string{"no local fact"}},
+		{"unmatched", []string{"no stored subject"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.status, func(t *testing.T) {
+			answer := fmt.Sprintf(`{"kind":"sources-answer","schema_version":1,"id":"q001","status":%q,"checked_at":"2026-12-08T12:00:00Z","reason":"the local facts are stale: asserted 2020-01-01 (2000 days old)","facts":[{"kind":"sources-fact","schema_version":1,"id":"f1","predicate":"eol_date","value":"2030-01-01","as_of":"2020-01-01","status":"current"}]}`, tc.status)
+			if tc.status == "offline" {
+				answer = `{"kind":"sources-answer","schema_version":1,"id":"q001","status":"offline","checked_at":"2026-12-08T12:00:00Z","reason":"offline: no local facts are stored; refresh is disabled"}`
+			}
+			if tc.status == "not-covered" || tc.status == "unavailable" || tc.status == "unmatched" {
+				answer = fmt.Sprintf(`{"kind":"sources-answer","schema_version":1,"id":"q001","status":%q,"checked_at":"2026-12-08T12:00:00Z"}`, tc.status)
+			}
+			stdout, _, code := runCheck(t, component, app.CheckOptions{Sources: fakeSources(t, func(string) string { return answer }, nil)})
+			if code != 0 {
+				t.Fatalf("exit = %d, want 0", code)
+			}
+			lines := output(t, stdout)
+			if len(lines) != 1 || lines[0]["action"] != "review" {
+				t.Fatalf("output = %#v", lines)
+			}
+			if _, ok := lines[0]["support"]; ok {
+				t.Errorf("%s became support evidence: %#v", tc.status, lines[0]["support"])
+			}
+			reasons := fmt.Sprint(lines[0]["reasons"])
+			for _, want := range tc.want {
+				if !strings.Contains(reasons, want) {
+					t.Errorf("%s reasons do not contain %q: %s", tc.status, want, reasons)
+				}
+			}
+		})
 	}
 }

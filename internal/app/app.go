@@ -29,9 +29,9 @@ func NewTool() *cli.Tool {
 		Summary: "Check a project's components for outdated, unsupported or vulnerable software and hardware",
 		Long: "assetcheck judges components from an inventory. check reads records and\n" +
 			"emits one assetcycle-assessment for each component, passing other records\n" +
-			"and every upstream problem through. It never prompts. resolve asks the\n" +
-			"product-choice and hardware-approval questions, and writes the answers on\n" +
-			"the component records it emits.",
+			"and every upstream problem through. It never prompts or fetches. resolve\n" +
+			"asks the product-choice and hardware-approval questions, and writes the\n" +
+			"answers on the component records it emits.",
 		Version: Version,
 		SchemaVersions: map[string]int{
 			assessment.Kind:        assessment.SchemaVersion,
@@ -54,12 +54,13 @@ func checkCommand() *cobra.Command {
 	cmd := commandEntry(
 		"check",
 		"Judge components and emit assessments; never prompt",
-		"assetcheck check --knowledgebase knowledgebase --vulnx vulnx < components.jsonl",
+		"assetcheck check --sources sources --vulnx vulnx < components.jsonl",
 		[]string{record.RoleFilter},
 		"component,observation,inventory-component,problem",
 		assessment.Kind+",problem",
 	)
-	cmd.Flags().String("knowledgebase", "", "Ask this knowledgebase command for support dates and latest versions")
+	cmd.Flags().String("sources", "", "Ask this source-platform command for lifecycle facts")
+	cmd.Flags().String("knowledgebase", "", "Removed; use --sources (kept only for a clear compatibility error)")
 	cmd.Flags().String("vulnx", "", "Ask this vulnx command for matching CVEs")
 	cmd.Flags().String("at", "", "Judge at this time (RFC 3339 or YYYY-MM-DD; default now)")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -70,9 +71,12 @@ func checkCommand() *cobra.Command {
 		if err != nil {
 			return cli.Usagef("%v", err)
 		}
-		opts := CheckOptions{Now: now}
 		if name := flag(cmd, "knowledgebase"); name != "" {
-			opts.KB = &command.KB{Command: name}
+			return cli.Usagef("--knowledgebase was removed in 03.6; use --sources <command> for lifecycle facts (the knowledgebase lifecycle command is removed in 02.7)")
+		}
+		opts := CheckOptions{Now: now}
+		if name := flag(cmd, "sources"); name != "" {
+			opts.Sources = &command.Sources{Command: name}
 		}
 		if name := flag(cmd, "vulnx"); name != "" {
 			opts.Vulnx = &command.Vulnx{Command: name}
@@ -89,19 +93,23 @@ func resolveCommand() *cobra.Command {
 	cmd := commandEntry(
 		"resolve",
 		"Ask product and hardware questions and save the answers on components",
-		"assetcheck resolve --knowledgebase knowledgebase < components.jsonl",
+		"assetcheck resolve --sources sources < components.jsonl",
 		[]string{record.RoleFilter},
 		"component,inventory-component,observation,problem",
 		resolutionKind+",component,problem",
 	)
-	cmd.Flags().String("knowledgebase", "", "Ask this knowledgebase command which products its answers mean")
+	cmd.Flags().String("sources", "", "Ask this source-platform command which candidates its answer means")
+	cmd.Flags().String("knowledgebase", "", "Removed; use --sources (kept only for a clear compatibility error)")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if len(args) > 0 {
 			return cli.Usagef("takes no arguments; read records on stdin")
 		}
-		opts := ResolveOptions{}
 		if name := flag(cmd, "knowledgebase"); name != "" {
-			opts.KB = &command.KB{Command: name}
+			return cli.Usagef("--knowledgebase was removed in 03.6; use --sources <command> for lifecycle evidence (the knowledgebase lifecycle command is removed in 02.7)")
+		}
+		opts := ResolveOptions{}
+		if name := flag(cmd, "sources"); name != "" {
+			opts.Sources = &command.Sources{Command: name}
 		}
 		if code := Resolve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), opts); code != 0 {
 			return cli.Exit(code, nil)

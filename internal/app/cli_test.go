@@ -11,18 +11,18 @@ import (
 	"github.com/astr4liteEx/assetcheck/internal/app"
 )
 
-func fakeKBCommand(t *testing.T, idsFile string) string {
+func fakeSourcesCommand(t *testing.T, idsFile string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "fake-kb.sh")
+	path := filepath.Join(t.TempDir(), "fake-sources.sh")
 	script := `#!/bin/sh
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
-  printf '{"kind":"kb-lifecycle-answer","schema_version":1,"id":"%s","outcome":"matched","product":{"id":"p","name":"Example Server"},"release":{"id":"8.5","evidence":{"eolFrom":"2030-01-01","latest":{"name":"8.5.63"}}}}\n' "$id"
+  printf '{"kind":"sources-answer","schema_version":1,"id":"%s","status":"matched","checked_at":"2026-12-08T12:00:00Z","facts":[{"kind":"sources-fact","schema_version":1,"id":"fact-1","predicate":"support_status","value":"supported","unit":"status","as_of":"2026-12-01","status":"current"}]}\n' "$id"
   printf '%s\n' "$id" >> "$IDS_FILE"
 done
 `
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatalf("write fake kb: %v", err)
+		t.Fatalf("write fake sources: %v", err)
 	}
 	t.Setenv("IDS_FILE", idsFile)
 	return path
@@ -30,11 +30,11 @@ done
 
 func TestCLICheckWithAFakeCommand(t *testing.T) {
 	idsFile := filepath.Join(t.TempDir(), "ids")
-	kb := fakeKBCommand(t, idsFile)
+	sources := fakeSourcesCommand(t, idsFile)
 	input := serverComponent + "\n" + serverComponent + "\n" + upstreamProblem + "\n"
 	var stdout, stderr bytes.Buffer
 	code := app.Run(context.Background(),
-		[]string{"check", "--knowledgebase", kb, "--at", "2026-12-08T12:00:00Z"},
+		[]string{"check", "--sources", sources, "--at", "2026-12-08T12:00:00Z"},
 		strings.NewReader(input), &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0\nstderr: %s", code, stderr.String())

@@ -22,9 +22,10 @@ source means it was not asked.
 The adapters are small on purpose:
 
 - `Scanner` reads chainkit `observation` records. It makes no lookup.
-- `KB` takes a `Lookup` function. It turns one invented or real
-  `kb-lifecycle-answer` object into support dates, latest version, candidates
-  or a lookup error.
+- `Sources` takes a `Lookup` function. It turns one `sources-answer` into
+  support dates, candidates or a status reason. A matched answer contributes
+  `eol_date` and `support_status`; a stale, offline, unmatched, not-covered or
+  unavailable answer contributes a reason, never support evidence.
 - `Vulnx` takes a `Scan` function. It turns one vulnx report into the matching
   CVE count, fixed version and the source summary the assessment carries.
 
@@ -37,7 +38,7 @@ The judge's split is preserved:
 
 | Evidence | Source | Derivation |
 | --- | --- | --- |
-| `Lifecycle` | kb | Version-derived support, latest and hardware data |
+| `Lifecycle` | source platform | Version-derived support dates and status |
 | `Vulnerabilities` | vulnx | Version-derived CVE match |
 | `Observations` | scanner | Direct claim about the package on the host |
 
@@ -57,21 +58,22 @@ they are not lifecycle evidence.
 ## Missing, unknown and failure
 
 - A source not in `Collect`'s list was not asked. Its evidence stays absent.
-- A source that answers "not found", an unknown vulnx product, or a kb
-  `ambiguous` outcome without candidates contributes no evidence. That is
-  unknown, not a claim of support or cleanliness.
+- A source that answers `unmatched`, `not-covered` or `unavailable`, or an
+  ambiguous answer without candidates, contributes no evidence. That is
+  unknown, not a claim of support or cleanliness. A stale or offline answer
+  contributes a reason with its age; it is not support evidence.
 - A vulnx `clean` answer for the exact version contributes a non-nil
   vulnerability answer with zero matches. It is positive evidence that no
   match exists.
-- A kb failure goes into `LookupError`, where the judge already treats it as
-  not a contrary support claim. Other failures are `Problem` values for the
-  command to report; they never become findings.
+- A lifecycle source failure goes into `LookupError`, where the judge already
+  treats it as not a contrary support claim. Other failures are `Problem`
+  values for the command to report; they never become findings.
 - The adapters do not choose between sources. `Collect` passes all evidence on
   and the judge's disagreement rule decides when action must be `review`.
 
 No prompt, product alias or write is part of this package. `resolve` owns the
 questions and `check` owns process-backed lookups; both live above this
-interface. Product and CPE aliases are kb's reference data: assetcheck sends
-the scanner's CPE and product name as separate questions when it has both, and
-kb resolves them. This package carries no alias table and does not map names
-itself.
+interface. Canonical subjects, aliases and match decisions belong to the
+source platform: assetcheck sends the inventory id and the identity facets in
+one query and the platform resolves them. This package carries no alias table
+and does not map names itself.
