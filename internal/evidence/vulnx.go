@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/astr4liteEx/chainkit/cpe"
 	"github.com/astr4liteEx/chainkit/record"
 
 	"github.com/astr4liteEx/assetcheck/internal/judge"
@@ -32,6 +33,9 @@ func (vulnx Vulnx) Gather(ctx context.Context, request Request) (judge.Evidence,
 	// Hardware has no CPE scan, and vulnx cannot compare a component without
 	// a version. Leaving the source out here means unknown, not clean.
 	if subject.Type == record.ComponentHardware || subject.CPE == "" || subject.Version == "" {
+		return judge.Evidence{}, nil
+	}
+	if _, ok := cpe.ProductKey(subject.CPE); !ok {
 		return judge.Evidence{}, nil
 	}
 	raw, err := vulnx.Scan(ctx, []string{subject.CPE})

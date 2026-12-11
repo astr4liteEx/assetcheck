@@ -141,8 +141,10 @@ lifecycle command itself is retired.
 <command> scan --json --silent --disable-update-check --no-color --list /dev/stdin
 ```
 
-with at most 50 unique CPEs per run. Only software with both a CPE and a
-version is asked. A failed batch is reported and never becomes clean evidence.
+with at most 50 unique CPEs per run. Only software with both a specific CPE
+and a version is asked: chainkit/cpe's key rule accepts CPE 2.2, 2.3 and
+`x-cpe` forms, and refuses a wildcard, an address or a malformed name. A
+failed batch is reported and never becomes clean evidence.
 
 Both flags are optional and neither is read from the environment. Tests
 replace the runner with a fake function, and the command-line tests use a
