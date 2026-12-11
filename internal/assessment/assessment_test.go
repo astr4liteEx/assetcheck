@@ -23,7 +23,7 @@ func TestSchemaHasTheFieldsTheRecordEmits(t *testing.T) {
 	if err := json.Unmarshal(raw, &schema); err != nil {
 		t.Fatalf("schema is not JSON: %v", err)
 	}
-	for _, name := range []string{"kind", "schema_version", "subject", "outdated", "unsupported", "action", "reasons", "assessed_at"} {
+	for _, name := range []string{"kind", "schema_version", "subject", "evidence", "outdated", "unsupported", "action", "reasons", "assessed_at"} {
 		found := false
 		for _, required := range schema.Required {
 			found = found || required == name

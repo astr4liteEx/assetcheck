@@ -293,6 +293,12 @@ func cases() []testCase {
 			mustSay: []string{"windows/11-23h2-e", "windows/11-23h2-w", "check does not prompt"},
 		},
 		{
+			id: "C01", subject: software("Example Reader", "1.4.0.0"),
+			evidence:     judge.Evidence{Vulnerabilities: vulnerabilities(0, "")},
+			wantOutdated: judge.Unknown, wantUnsupported: judge.Unknown, wantAction: judge.ActionReview,
+			mustSay: []string{"no matching CVEs", "support and outdated are unproven", "review"},
+		},
+		{
 			id: "D07", subject: software("Apache Tomcat", "8.5.62"),
 			evidence: judge.Evidence{
 				Observations: []judge.Observation{unsupported("")},

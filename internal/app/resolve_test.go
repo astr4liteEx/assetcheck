@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -238,7 +240,7 @@ func TestResolveKBQueryHasAUniqueID(t *testing.T) {
 	}
 }
 
-func TestResolvePassesObservationsAndProblems(t *testing.T) {
+func TestResolveConsumesObservationsAndPassesProblems(t *testing.T) {
 	input := `{"kind":"component","schema_version":1,"type":"software","product":"Example OS","version":"11","product_id":"example-os","release":"11-23h2-e"}` + "\n" +
 		serverObservation + "\n" + upstreamProblem
 	stdout, _, code := runResolve(t, input, app.ResolveOptions{
@@ -250,8 +252,8 @@ func TestResolvePassesObservationsAndProblems(t *testing.T) {
 		t.Fatalf("exit = %d, want 0", code)
 	}
 	lines := output(t, stdout)
-	if len(lines) != 3 || lines[0]["kind"] != "component" || lines[1]["kind"] != "observation" || lines[2]["kind"] != "problem" {
-		t.Fatalf("output = %#v", lines)
+	if len(lines) != 2 || lines[0]["kind"] != "component" || lines[1]["kind"] != "problem" {
+		t.Fatalf("output = %#v, want the component and the upstream problem only", lines)
 	}
 }
 
@@ -272,5 +274,93 @@ func TestResolveReportsBadLinesAndStillResolvesTheRest(t *testing.T) {
 	}
 	if !strings.Contains(fmt.Sprint(lines[1]["message"]), "not a record") {
 		t.Errorf("problem = %#v", lines[1])
+	}
+}
+
+// TestResolveEmitsAnAssetlistResolutionForAnInventoryComponent is the C2
+// resolve round trip: the output names the inventory component and carries
+// the saved answers only, not a shared component with an invented host or a
+// scan.
+func TestResolveEmitsAnAssetlistResolutionForAnInventoryComponent(t *testing.T) {
+	input := `{"kind":"inventory-component","schema_version":1,"id":"C-002","type":"software","asset_id":"A-001","asset":{"id":"A-001","hostname":"web01.example.test"},"identity":{"asset_id":"A-001","product":"Example OS","version":"11"}}`
+	script := &scriptedPrompt{choices: []int{1}}
+	stdout, stderr, code := runResolve(t, input, app.ResolveOptions{
+		KB:         fakeKB(t, ambiguousKB, nil),
+		OpenPrompt: func() (prompt.Prompter, error) { return script, nil },
+	})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0\nstderr: %s", code, stderr)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 1 {
+		t.Fatalf("output = %#v, want one resolution", lines)
+	}
+	resolution := lines[0]
+	if resolution["kind"] != "assetcheck-resolution" || resolution["schema_version"] != float64(1) {
+		t.Fatalf("kind = %#v", resolution)
+	}
+	if resolution["subject_id"] != "C-002" || resolution["product_id"] != "example-os" ||
+		resolution["release"] != "11-23h2-e" {
+		t.Errorf("saved answers = %#v", resolution)
+	}
+	for _, absent := range []string{"hostname", "ip", "scan", "asset"} {
+		if _, ok := resolution[absent]; ok {
+			t.Errorf("resolution invented %q: %#v", absent, resolution)
+		}
+	}
+}
+
+// TestResolveEmitsHardwareApprovalInResolution checks the approved_model
+// decision travels in the same named record.
+func TestResolveEmitsHardwareApprovalInResolution(t *testing.T) {
+	input := `{"kind":"inventory-component","schema_version":1,"id":"C-002","type":"hardware","asset_id":"A-001","identity":{"asset_id":"A-001","manufacturer":"Example Networks","model":"Example Switch 2960"},"asset":{"id":"A-001","hostname":"sw01.example.test","type":"network-device"}}`
+	script := &scriptedPrompt{yes: []bool{true}}
+	stdout, _, code := runResolve(t, input, app.ResolveOptions{
+		KB:         fakeKB(t, matchedKB, nil),
+		OpenPrompt: func() (prompt.Prompter, error) { return script, nil },
+	})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 1 || lines[0]["kind"] != "assetcheck-resolution" ||
+		lines[0]["subject_id"] != "C-002" || lines[0]["approved_model"] != "Example Switch 2960" {
+		t.Fatalf("hardware resolution = %#v", lines)
+	}
+	if _, ok := lines[0]["hostname"]; ok {
+		t.Errorf("hardware resolution invented a host: %#v", lines[0])
+	}
+}
+
+// TestResolutionSchemaMatchesTheEmittedRecord keeps the published contract and
+// the record from drifting while the C2 hand-off is versioned.
+func TestResolutionSchemaMatchesTheEmittedRecord(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "schema", "assetcheck-resolution.schema.json"))
+	if err != nil {
+		t.Fatalf("read schema: %v", err)
+	}
+	var schema struct {
+		Required   []string `json:"required"`
+		Properties map[string]struct {
+			Const any `json:"const"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatalf("schema is not JSON: %v", err)
+	}
+	for _, name := range []string{"kind", "schema_version", "subject_id"} {
+		found := false
+		for _, required := range schema.Required {
+			found = found || required == name
+		}
+		if !found {
+			t.Errorf("schema does not require %q", name)
+		}
+	}
+	if schema.Properties["kind"].Const != "assetcheck-resolution" {
+		t.Errorf("schema kind = %v", schema.Properties["kind"].Const)
+	}
+	if schema.Properties["schema_version"].Const != float64(1) {
+		t.Errorf("schema version = %v", schema.Properties["schema_version"].Const)
 	}
 }

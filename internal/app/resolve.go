@@ -13,6 +13,27 @@ import (
 	"github.com/astr4liteEx/assetcheck/internal/prompt"
 )
 
+// resolutionKind is the record resolve emits for an inventory component. It
+// names the component and the answers to save; it carries no host or scan.
+const resolutionKind = "assetcheck-resolution"
+
+// resolutionSchemaVersion is the version of that kind.
+const resolutionSchemaVersion = 1
+
+// resolution is one set of answers for one assetlist component. Empty answers
+// are omitted, and a component with no answer produces no record.
+type resolution struct {
+	Kind          string `json:"kind"`
+	SchemaVersion int    `json:"schema_version,omitzero"`
+	SubjectID     string `json:"subject_id"`
+	ProductID     string `json:"product_id,omitzero"`
+	Release       string `json:"release,omitzero"`
+	ApprovedModel string `json:"approved_model,omitzero"`
+}
+
+func (resolution) RecordKind() string       { return resolutionKind }
+func (resolution) RecordSchemaVersion() int { return resolutionSchemaVersion }
+
 // ResolveOptions is what a resolve invocation was given. KB is the only
 // source it asks; OpenPrompt is replaced in tests and defaults to the
 // controlling terminal.
@@ -170,7 +191,7 @@ func Resolve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opt
 
 	if failed {
 		for _, it := range items {
-			if it.subject == nil && it.raw != nil {
+			if it.subject == nil && it.observation == nil && it.raw != nil {
 				if err := emitRaw(stdout, it.raw); err != nil {
 					fmt.Fprintf(stderr, "assetcheck: write record: %v\n", err)
 					return 1
@@ -191,11 +212,21 @@ func Resolve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opt
 	for _, it := range items {
 		switch {
 		case it.subject != nil:
-			if err := record.Emit(stdout, resolved[next]); err != nil {
+			if it.subject.id != "" {
+				if answer := resolutionFor(it.subject.id, resolved[next]); answer != nil {
+					if err := record.Emit(stdout, answer); err != nil {
+						fmt.Fprintf(stderr, "assetcheck: write resolution: %v\n", err)
+						return 1
+					}
+				}
+			} else if err := record.Emit(stdout, resolved[next]); err != nil {
 				fmt.Fprintf(stderr, "assetcheck: write component: %v\n", err)
 				return 1
 			}
 			next++
+		case it.observation != nil:
+			// The sighting is already the inventory's evidence; resolve only
+			// saves answers and must not make import invent a scan for it.
 		case it.raw != nil:
 			if err := emitRaw(stdout, it.raw); err != nil {
 				fmt.Fprintf(stderr, "assetcheck: write record: %v\n", err)
@@ -218,6 +249,22 @@ func Resolve(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, opt
 		return 1
 	}
 	return 0
+}
+
+// resolutionFor turns one resolved component into the record assetlist
+// import understands. A component with nothing saved emits no record.
+func resolutionFor(subjectID string, component record.Component) *resolution {
+	answer := &resolution{
+		Kind: resolutionKind, SchemaVersion: resolutionSchemaVersion,
+		SubjectID:     subjectID,
+		ProductID:     component.ProductID,
+		Release:       component.Release,
+		ApprovedModel: extraString(component.Extra, "approved_model"),
+	}
+	if answer.ProductID == "" && answer.Release == "" && answer.ApprovedModel == "" {
+		return nil
+	}
+	return answer
 }
 
 // planResolveQueries asks about software whose product is not saved yet and

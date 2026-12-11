@@ -35,6 +35,7 @@ func NewTool() *cli.Tool {
 		Version: Version,
 		SchemaVersions: map[string]int{
 			assessment.Kind:        assessment.SchemaVersion,
+			resolutionKind:         resolutionSchemaVersion,
 			record.KindComponent:   1,
 			record.KindObservation: 1,
 			record.KindProblem:     1,
@@ -90,8 +91,8 @@ func resolveCommand() *cobra.Command {
 		"Ask product and hardware questions and save the answers on components",
 		"assetcheck resolve --knowledgebase knowledgebase < components.jsonl",
 		[]string{record.RoleFilter},
-		"component,inventory-component,problem",
-		"component,problem",
+		"component,inventory-component,observation,problem",
+		resolutionKind+",component,problem",
 	)
 	cmd.Flags().String("knowledgebase", "", "Ask this knowledgebase command which products its answers mean")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {

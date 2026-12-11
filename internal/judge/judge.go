@@ -275,6 +275,15 @@ func Judge(subject record.Component, evidence Evidence, now time.Time) Verdict {
 		}
 	}
 
+	vulnerabilityClean := evidence.Vulnerabilities != nil && evidence.Vulnerabilities.Matching == 0
+	if vulnerabilityClean {
+		target := installed
+		if target == "" {
+			target = "the installed version"
+		}
+		add("the vulnerability source reports no matching CVEs for %s; support and outdated are unproven, so a person must review", target)
+	}
+
 	if missingCount > 0 && evidence.Lifecycle != nil && evidence.Lifecycle.Latest != "" {
 		add("kb's latest %s does not deny a newer fix", evidence.Lifecycle.Latest)
 	}
@@ -323,6 +332,8 @@ func Judge(subject record.Component, evidence Evidence, now time.Time) Verdict {
 		action = ActionUpdate
 	case vulnerableCount > 0 || vulnerabilityCount > 0:
 		action = ActionReview
+	case vulnerabilityClean && verdict.Outdated == Unknown && verdict.Unsupported == Unknown:
+		action = ActionReview
 	case noEvidence:
 		action = ActionReview
 	case verdict.Outdated == Unknown && verdict.Latest != "" && !hardware && !suppressedLatest:
@@ -333,6 +344,11 @@ func Judge(subject record.Component, evidence Evidence, now time.Time) Verdict {
 		add("the upgrade crosses a release cycle")
 	}
 
+	if len(reasons) == 0 {
+		// The record contract requires at least one reason. Keep a future
+		// evidence branch from emitting an empty, unexplained assessment.
+		add("there is not enough information to conclude")
+	}
 	verdict.Action = action
 	verdict.Reasons = reasons
 	return verdict

@@ -15,8 +15,12 @@ assetcheck check [--knowledgebase <command>] [--vulnx <command>] [--at <time>]
 - `component`: judged once and replaced in the output by one
   `assetcycle-assessment` record.
 - `inventory-component`: the inventory's computed `identity` is used when it
-  is present, and its `id` is copied to the assessment's `subject_id`.
-- `observation`: scanner evidence; it is used and not echoed back.
+  is present, its `id` is copied to the assessment's `subject_id`, and its
+  `asset` context (asset and service IDs, hostname, aliases, addresses) is
+  copied to the assessment's `asset`.
+- `observation`: scanner evidence; it is used and not echoed back. The
+  inventory relates an observation to a component with the `component_id`
+  extra, so two hosts with the same product and version cannot share a claim.
 - everything else, including `problem`: passed through byte for byte.
 
 `check` never asks a question. A kb ambiguous answer becomes `action=review`
@@ -28,7 +32,11 @@ used.
 
 The output assessment keeps the judge's fields (`outdated`, `unsupported`,
 `action`, `latest`, `reasons`) and names the exact component it judged
-(`subject`, plus `subject_id` when the input had one). See
+(`subject`, plus `subject_id` when the input had one). It also carries the
+inventory `asset` context and an `evidence` object with the shared
+`observation` records it used. `reasons` is never empty; a clean vulnerability
+answer is `action=review` while support and the installed version are
+unproven. The contract is schema version 2; see
 `schema/assetcycle-assessment.schema.json`.
 
 ### Exit status
@@ -50,9 +58,14 @@ record.
 assetcheck resolve [--knowledgebase <command>]
 ```
 
-`resolve` reads records, asks the questions, and emits the component records
-with the answers saved in their fields. A later `check` finds those answers
-and does not ask again.
+`resolve` reads records, asks the questions, and saves the answers in the
+output. For an input `inventory-component` it emits one
+`assetcheck-resolution` record naming the component by `subject_id` and
+carrying only the answers (`product_id`, `release`, `approved_model`). That is
+what `assetlist import` persists on the named component; no host or scan is
+invented. For a shared `component` it emits the component with the answers in
+its fields, as before. A later `check` finds the saved answers and does not ask
+again.
 
 - **Product choice.** When kb says a software product or release is ambiguous,
   one candidate is saved without asking if it is the only one or the only one
@@ -63,10 +76,11 @@ and does not ask again.
   members. A no sends nothing and saves no approval, so the question returns
   next time.
 
-Non-component records pass through unchanged. The emitted components are in
-the shared `component` shape, including when the input was an
-`inventory-component`; the answers are then saved by `assetlist import`, not
-by assetcheck itself.
+Scanner `observation` records are consumed: they are already the inventory's
+evidence, and echoing them would make `import` create a scan. Other
+non-component records, including upstream `problem` records, pass through
+unchanged. An `assetcheck-resolution` is the record `assetlist import` saves;
+assetcheck itself never writes the inventory.
 
 ### Without a terminal
 

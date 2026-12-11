@@ -10,8 +10,8 @@ fail() {
 
 echo "== case table"
 [ -f docs/evidence-to-verdict-cases.md ] || fail "the case table is missing"
-ids=$(sed -n 's/^| \([BDPX][0-9][0-9]\) |.*/\1/p' docs/evidence-to-verdict-cases.md)
-[ "$(printf '%s\n' "$ids" | wc -l)" -eq 29 ] || fail "the case table does not have 29 cases"
+ids=$(sed -n 's/^| \([BDPXC][0-9][0-9]\) |.*/\1/p' docs/evidence-to-verdict-cases.md)
+[ "$(printf '%s\n' "$ids" | wc -l)" -eq 30 ] || fail "the case table does not have 30 cases"
 for id in $ids; do
 	grep -q "id: \"$id\"" internal/judge/judge_test.go || fail "case $id has no test"
 done

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/astr4liteEx/assetcheck/schema/assetcheck-resolution.schema.json",
+  "title": "assetcheck resolution",
+  "description": "One resolve decision for one assetlist component. It names the component and the answers to save; it carries no host or scan.",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "const": "assetcheck-resolution"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "subject_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "product_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "release": {
+      "type": "string",
+      "minLength": 1
+    },
+    "approved_model": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": ["kind", "schema_version", "subject_id"],
+  "anyOf": [
+    {"required": ["product_id"]},
+    {"required": ["release"]},
+    {"required": ["approved_model"]}
+  ],
+  "additionalProperties": false
+}
