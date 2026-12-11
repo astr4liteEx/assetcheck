@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/astr4liteEx/chainkit/record"
+
 	"github.com/astr4liteEx/assetcheck/internal/assessment"
 )
 
@@ -37,5 +39,48 @@ func TestSchemaHasTheFieldsTheRecordEmits(t *testing.T) {
 	}
 	if schema.Properties["schema_version"].Const != float64(assessment.SchemaVersion) {
 		t.Errorf("schema version = %v", schema.Properties["schema_version"].Const)
+	}
+	for _, name := range []string{"support", "vulnx"} {
+		if _, ok := schema.Properties[name]; !ok {
+			t.Errorf("schema does not describe the optional %q evidence member", name)
+		}
+	}
+}
+
+// TestValidateCarriesTheEvidenceSummary checks the optional evidence members:
+// the support dates and the vulnx summary are part of the emitted contract,
+// and a half-filled summary is refused at the boundary rather than imported
+// later.
+func TestValidateCarriesTheEvidenceSummary(t *testing.T) {
+	base := assessment.Assessment{
+		Kind: assessment.Kind, SchemaVersion: assessment.SchemaVersion,
+		Subject:  record.Component{Kind: record.KindComponent, SchemaVersion: 1, Type: record.ComponentSoftware},
+		Evidence: &assessment.Evidence{}, Outdated: "no", Unsupported: "no",
+		Action: "none", Reasons: []string{"invented"}, AssessedAt: "2026-12-08T12:00:00Z",
+	}
+	base.Support = &assessment.Support{
+		Phase: "general support", Ends: "2027-06-30",
+		Extended: "extended support", ExtendedEnds: "2031-06-30",
+	}
+	base.Vulnx = &assessment.VulnerabilitySummary{
+		CheckedAt: "2026-12-08T12:00:00Z", CPE: "cpe:/a:example:reader:1.4.0",
+		Status: "affected", Seen: "version", Total: 3, Undetermined: 1, WorstSeverity: "high",
+		KnownExploited: []string{"CVE-2099-0002"}, FixedVersion: "2.0.0",
+		Top: []assessment.CVE{{ID: "CVE-2099-0001", Severity: "high", CVSS: 7.5}},
+	}
+	if err := base.Validate(); err != nil {
+		t.Fatalf("complete assessment = %v", err)
+	}
+
+	empty := base
+	empty.Support = &assessment.Support{}
+	if err := empty.Validate(); err == nil {
+		t.Fatal("an empty support object was accepted")
+	}
+
+	noSource := base
+	noSource.Vulnx = &assessment.VulnerabilitySummary{Status: "affected"}
+	if err := noSource.Validate(); err == nil {
+		t.Fatal("a vulnx summary without its source identity was accepted")
 	}
 }

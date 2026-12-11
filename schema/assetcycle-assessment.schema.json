@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/astr4liteEx/assetcycle/schema/assetcycle-assessment.schema.json",
   "title": "assetcycle assessment",
-  "description": "One judge verdict about one exact component identity, as check emits it. Schema version 2 carries the inventory asset context and the scanner observations the judgement used.",
+  "description": "One judge verdict about one exact component identity, as check emits it. Schema version 2 carries the inventory asset context, the scanner observations the judgement used, and, when a source answered with them, the support and vulnerability evidence behind the verdict.",
   "type": "object",
   "properties": {
     "kind": {
@@ -94,6 +94,89 @@
         }
       },
       "required": ["observations"],
+      "additionalProperties": false
+    },
+    "support": {
+      "type": "object",
+      "description": "The lifecycle evidence the source answered with, including its names for the general and extended phases. Absent when no source was asked or the answer carried no lifecycle evidence.",
+      "properties": {
+        "phase": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ends": {
+          "type": "string",
+          "format": "date"
+        },
+        "extended": {
+          "type": "string",
+          "minLength": 1
+        },
+        "extended_ends": {
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "additionalProperties": false
+    },
+    "vulnx": {
+      "type": "object",
+      "description": "The vulnerability source's answer. Absent when no source was asked or it did not know the version; a clean answer has total 0.",
+      "properties": {
+        "checked_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "cpe": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seen": {
+          "type": "string"
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "undetermined": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "worst_severity": {
+          "type": "string"
+        },
+        "known_exploited": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        },
+        "fixed_version": {
+          "type": "string"
+        },
+        "top": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "name": {"type": "string"},
+              "severity": {"type": "string"},
+              "cvss": {"type": "number", "minimum": 0, "maximum": 10},
+              "known_exploited": {"type": "boolean"},
+              "public_exploit": {"type": "boolean"}
+            },
+            "required": ["id"],
+            "additionalProperties": false
+          }
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": ["checked_at", "cpe", "status", "total"],
       "additionalProperties": false
     },
     "outdated": {

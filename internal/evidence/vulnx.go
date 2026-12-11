@@ -46,11 +46,28 @@ type vulnxReport struct {
 }
 
 type vulnxItem struct {
-	Input        string `json:"input"`
-	Status       string `json:"status"`
-	Seen         string `json:"seen"`
-	Advisories   int    `json:"advisories"`
-	FixedVersion string `json:"fixed_version"`
+	Input             string     `json:"input"`
+	Status            string     `json:"status"`
+	Seen              string     `json:"seen"`
+	WorstSeverity     string     `json:"worst_severity"`
+	Advisories        int        `json:"advisories"`
+	FixedVersion      string     `json:"fixed_version"`
+	KnownExploited    []string   `json:"known_exploited"`
+	AdvisoryRows      []vulnxRow `json:"advisory_rows"`
+	UndeterminedTotal int        `json:"undetermined_total"`
+}
+
+type vulnxRow struct {
+	AdvisoryID   string   `json:"advisory_id"`
+	CVE          string   `json:"cve"`
+	Name         string   `json:"name"`
+	Severity     string   `json:"severity"`
+	CVSSScore    float64  `json:"cvss_score"`
+	FixedIn      []string `json:"fixed_in"`
+	Exploitation struct {
+		KnownExploited bool `json:"known_exploited"`
+		PublicExploit  bool `json:"public_exploit"`
+	} `json:"exploitation"`
 }
 
 func vulnxEvidence(raw []byte, cpe string) (judge.Evidence, error) {
@@ -72,10 +89,7 @@ func vulnxEvidence(raw []byte, cpe string) (judge.Evidence, error) {
 		return judge.Evidence{}, errors.New("vulnx could not answer")
 	}
 	if item.Advisories > 0 {
-		return judge.Evidence{Vulnerabilities: &judge.Vulnerabilities{
-			Matching:     item.Advisories,
-			FixedVersion: item.FixedVersion,
-		}}, nil
+		return judge.Evidence{Vulnerabilities: vulnerabilitySummary(*item)}, nil
 	}
 	switch item.Seen {
 	case "version":
@@ -84,7 +98,7 @@ func vulnxEvidence(raw []byte, cpe string) (judge.Evidence, error) {
 		}
 		// A usable answer with no matches is evidence that the version is
 		// clean, not missing evidence.
-		return judge.Evidence{Vulnerabilities: &judge.Vulnerabilities{}}, nil
+		return judge.Evidence{Vulnerabilities: vulnerabilitySummary(*item)}, nil
 	case "none", "package":
 		// vulnx knows neither the product or the version. That is unknown,
 		// not a clean result.
@@ -92,4 +106,38 @@ func vulnxEvidence(raw []byte, cpe string) (judge.Evidence, error) {
 	default:
 		return judge.Evidence{}, nil
 	}
+}
+
+// vulnerabilitySummary keeps the source's answer as evidence for the
+// assessment. It is built for both an affected and a clean answer, because
+// both are usable evidence; a source that could not compare the version
+// returns no summary at all.
+func vulnerabilitySummary(item vulnxItem) *judge.Vulnerabilities {
+	v := &judge.Vulnerabilities{
+		Matching:       item.Advisories,
+		FixedVersion:   item.FixedVersion,
+		Status:         item.Status,
+		Seen:           item.Seen,
+		Undetermined:   item.UndeterminedTotal,
+		WorstSeverity:  item.WorstSeverity,
+		KnownExploited: append([]string(nil), item.KnownExploited...),
+	}
+	for _, row := range item.AdvisoryRows {
+		id := row.CVE
+		if id == "" {
+			id = row.AdvisoryID
+		}
+		if id == "" {
+			continue
+		}
+		v.Top = append(v.Top, judge.CVE{
+			ID: id, Name: row.Name, Severity: row.Severity, CVSS: row.CVSSScore,
+			KnownExploited: row.Exploitation.KnownExploited,
+			PublicExploit:  row.Exploitation.PublicExploit,
+		})
+	}
+	if len(v.Top) > 10 {
+		v.Top = v.Top[:10]
+	}
+	return v
 }

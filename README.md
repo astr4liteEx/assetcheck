@@ -8,8 +8,9 @@ it never opens the inventory file itself.
   `assetcycle-assessment` for each component, passes other records and every
   upstream problem through, and never prompts. It asks knowledgebase and vulnx only when
   `--knowledgebase` and `--vulnx` name them. The assessment keeps the
-  inventory's asset context and the observations it used, so the relation
-  survives the round trip.
+  inventory's asset context and the observations it used, plus the support
+  dates and vulnerability summary the sources answered with, so the relation
+  and the summary's CVE/EoL columns survive the round trip.
 - `resolve` asks the questions check must never ask: which product knowledgebase meant,
   and whether a hardware model may be sent to kb. For an inventory component
   it emits an `assetcheck-resolution` naming the component and its answers;
@@ -33,7 +34,8 @@ assetlist component get | assetcheck resolve --knowledgebase knowledgebase | ass
   and writes nothing. A clean vulnerability answer always produces at least
   one reason and a deliberate action (`review` while support is unproven).
 - [`schema/assetcycle-assessment.schema.json`](schema/assetcycle-assessment.schema.json)
-  is the version 2 assessment contract; the resolution record is described by
+  is the version 2 assessment contract, including the optional `support` and
+  `vulnx` evidence members; the resolution record is described by
   [`schema/assetcheck-resolution.schema.json`](schema/assetcheck-resolution.schema.json).
 - [`scripts/check.sh`](scripts/check.sh) runs the case table check, format,
   build, vet and tests.

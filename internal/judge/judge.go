@@ -47,10 +47,14 @@ type Evidence struct {
 
 // Lifecycle is the support and release evidence a lifecycle source returned.
 // For hardware, SupportEnds is vendor support and Latest is not used;
-// Replacement is the successor the vendor names.
+// Replacement is the successor the vendor names. Phase and ExtendedPhase are
+// the source's own names for the general and extended support phases, when it
+// names them; they are evidence, not a verdict.
 type Lifecycle struct {
+	Phase          string
 	SupportEnds    string
 	Extended       bool
+	ExtendedPhase  string
 	ExtendedEnds   string
 	Latest         string
 	HardwareStatus string
@@ -68,10 +72,29 @@ type Observation struct {
 }
 
 // Vulnerabilities is a version-derived match from the vulnerability source.
-// It is inconclusive for a component with back-ported fixes.
+// It is inconclusive for a component with back-ported fixes. The source
+// summary members are kept so the assessment can carry the answer it was
+// judged on, not only the count.
 type Vulnerabilities struct {
-	Matching     int
-	FixedVersion string
+	Matching       int
+	FixedVersion   string
+	Status         string
+	Seen           string
+	Undetermined   int
+	WorstSeverity  string
+	KnownExploited []string
+	Top            []CVE
+	Error          string
+}
+
+// CVE is one vulnerability the source named.
+type CVE struct {
+	ID             string
+	Name           string
+	Severity       string
+	CVSS           float64
+	KnownExploited bool
+	PublicExploit  bool
 }
 
 // Verdict is one assessment's conclusion. Reasons name the facts that led to

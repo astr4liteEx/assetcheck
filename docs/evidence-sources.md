@@ -26,7 +26,7 @@ The adapters are small on purpose:
   `kb-lifecycle-answer` object into support dates, latest version, candidates
   or a lookup error.
 - `Vulnx` takes a `Scan` function. It turns one vulnx report into the matching
-  CVE count and fixed version.
+  CVE count, fixed version and the source summary the assessment carries.
 
 `Lookup` and `Scan` are functions rather than processes, so the tests use
 invented fixtures offline. Step 7.3 wires the commands.

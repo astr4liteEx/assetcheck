@@ -337,6 +337,80 @@ func TestCheckUsesVulnxEvidence(t *testing.T) {
 	}
 }
 
+// TestCheckEmitsSupportAndVulnxEvidence is the producer side of the summary
+// contract: the support dates and the vulnx summary the sources answered with
+// are carried in the assessment, exactly as assetlist import maps them.
+func TestCheckEmitsSupportAndVulnxEvidence(t *testing.T) {
+	component := `{"kind":"component","schema_version":1,"type":"software","product":"Apache Tomcat","version":"8.5.63","cpe":"cpe:/a:apache:tomcat"}`
+	kb := fakeKB(t, func(string) string {
+		return `{"kind":"kb-lifecycle-answer","schema_version":1,"id":"q1","outcome":"matched","product":{"id":"apache-tomcat","name":"Apache Tomcat"},"release":{"id":"8.5","evidence":{"eolFrom":"2027-06-30","eoesFrom":"2031-06-30","latest":{"name":"8.5.99"}}},"labels":{"eol":"general support","eoes":"extended support"}}`
+	}, nil)
+	vulnx := &command.Vulnx{Command: "fake-vulnx", Run: func(context.Context, string, []string, []byte) ([]byte, []byte, int, error) {
+		return []byte(`{"items":[{"input":"cpe:/a:apache:tomcat","status":"affected","seen":"version","worst_severity":"high","advisories":3,"fixed_version":"8.5.64","known_exploited":["CVE-2099-0002"],"undetermined_total":1,"advisory_rows":[{"advisory_id":"ADV-1","cve":"CVE-2099-0001","severity":"high","cvss_score":7.5},{"advisory_id":"ADV-2","cve":"CVE-2099-0002","severity":"critical","cvss_score":9.8,"exploitation":{"known_exploited":true,"public_exploit":true}}]}]}`), nil, 0, nil
+	}}
+	stdout, stderr, code := runCheck(t, component, app.CheckOptions{KB: kb, Vulnx: vulnx})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0\nstderr: %s", code, stderr)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 1 || lines[0]["schema_version"] != float64(2) {
+		t.Fatalf("output = %#v, want one version 2 assessment", lines)
+	}
+	support, _ := lines[0]["support"].(map[string]any)
+	if support == nil || support["phase"] != "general support" || support["ends"] != "2027-06-30" ||
+		support["extended"] != "extended support" || support["extended_ends"] != "2031-06-30" {
+		t.Errorf("support = %#v", support)
+	}
+	vuln, _ := lines[0]["vulnx"].(map[string]any)
+	if vuln == nil {
+		t.Fatalf("assessment has no vulnx summary: %#v", lines[0])
+	}
+	if vuln["checked_at"] != "2026-12-08T12:00:00Z" || vuln["cpe"] != "cpe:/a:apache:tomcat" ||
+		vuln["status"] != "affected" || vuln["seen"] != "version" ||
+		vuln["total"] != float64(3) || vuln["undetermined"] != float64(1) ||
+		vuln["worst_severity"] != "high" || vuln["fixed_version"] != "8.5.64" {
+		t.Errorf("vulnx summary = %#v", vuln)
+	}
+	top, _ := vuln["top"].([]any)
+	if len(top) != 2 {
+		t.Fatalf("top CVEs = %#v", vuln["top"])
+	}
+	first, _ := top[0].(map[string]any)
+	second, _ := top[1].(map[string]any)
+	if first["id"] != "CVE-2099-0001" || first["cvss"] != float64(7.5) ||
+		second["id"] != "CVE-2099-0002" || second["known_exploited"] != true ||
+		second["public_exploit"] != true {
+		t.Errorf("top CVEs = %#v", top)
+	}
+	known := fmt.Sprint(vuln["known_exploited"])
+	if !strings.Contains(known, "CVE-2099-0002") {
+		t.Errorf("known exploited = %s", known)
+	}
+}
+
+// TestCheckOmitsEvidenceMembersWhenNoSourceWasAsked keeps the old verdict-only
+// shape readable: no support or vulnx member means no producer answered, and
+// the summary shows "not checked"/no EoL rather than a made-up answer.
+func TestCheckOmitsEvidenceMembersWhenNoSourceWasAsked(t *testing.T) {
+	stdout, _, code := runCheck(t, serverComponent, app.CheckOptions{})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	lines := output(t, stdout)
+	if len(lines) != 1 {
+		t.Fatalf("output = %#v", lines)
+	}
+	if lines[0]["schema_version"] != float64(2) {
+		t.Errorf("schema_version = %v, want 2", lines[0]["schema_version"])
+	}
+	if _, ok := lines[0]["support"]; ok {
+		t.Errorf("support without a source: %#v", lines[0]["support"])
+	}
+	if _, ok := lines[0]["vulnx"]; ok {
+		t.Errorf("vulnx without a source: %#v", lines[0]["vulnx"])
+	}
+}
+
 // inventoryComponentA is one `assetlist component get` record with the asset
 // context and the computed identity on host A.
 const inventoryComponentA = `{"kind":"inventory-component","schema_version":1,"id":"C-002","type":"software","asset_id":"A-001","service_id":"SVC-001","asset":{"id":"A-001","service_id":"SVC-001","hostname":"web01.example.test","ips":["192.0.2.10"],"macs":["00:00:5e:00:53:10"],"site":"hq","type":"server"},"identity":{"asset_id":"A-001","service_id":"SVC-001","product":"Apache Tomcat","version":"8.5.63","cpe":"cpe:/a:apache:tomcat","path":"/opt/tomcat","port":8080,"protocol":"tcp"}}`
