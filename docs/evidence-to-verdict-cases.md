@@ -52,6 +52,27 @@ must contain; reasoning may contain more.
 8. **The judge is pure.** It performs no questions, lookups or writes.
    Product-choice and hardware-approval questions belong to `resolve`.
 
+## Version ordering grammar
+
+The judge compares a standard semantic version with `hashicorp/go-version`.
+A leading distro epoch (`2:1.0`) is compared first, with a missing epoch read as
+zero. A simple numeric version with one vendor letter suffix (`1.0.2f`) uses the
+run comparator as the fallback. Any other form is unreadable: the judge leaves
+`outdated` unknown, says the versions cannot be compared, and asks for review
+instead of guessing an order. The same representative table is in
+`testdata/versions/s12.json` and is run by
+`TestRepresentativeVersionTable`.
+
+| Left | Right | Order |
+| --- | --- | --- |
+| `8.5.62` | `8.5.100` | left is older |
+| `1.0.0-rc1` | `1.0.0` | left is older |
+| `1.0.0+meta` | `1.0.0` | equal; build metadata does not order |
+| `2:1.0` | `1.9` | left is newer; the epoch wins |
+| `1.0.2f` | `1.0.2` | left is newer; vendor suffix |
+| `2024.01` | `2024.02` | left is older; calendar form |
+| `not a version` | `1.0` | unreadable; review |
+
 ## Baseline cases
 
 These are the snapshot's existing verdict expectations, kept as regression
