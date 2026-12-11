@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/astr4liteEx/chainkit/cpe"
 	"github.com/astr4liteEx/chainkit/record"
 
 	"github.com/astr4liteEx/assetcheck/internal/evidence"
@@ -34,6 +35,9 @@ func sourcesQueryFor(component subject, id string) evidence.SourcesQuery {
 	}
 	if c.Release != "" {
 		query.Version = c.Release
+	}
+	if _, ok := cpe.ProductKey(query.CPE); !ok {
+		query.CPE = ""
 	}
 	return query
 }

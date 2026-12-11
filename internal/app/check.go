@@ -7,6 +7,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/astr4liteEx/chainkit/cpe"
 	"github.com/astr4liteEx/chainkit/record"
 
 	"github.com/astr4liteEx/assetcheck/internal/assessment"
@@ -265,7 +266,11 @@ func lookupable(component record.Component) bool {
 		}
 		return component.Model != "" && extraString(component.Extra, "approved_model") == component.Model
 	}
-	if component.Product == "" && component.ProductID == "" && component.CPE == "" {
+	cpeOK := false
+	if component.CPE != "" {
+		_, cpeOK = cpe.ProductKey(component.CPE)
+	}
+	if component.Product == "" && component.ProductID == "" && !cpeOK {
 		return false
 	}
 	return component.Version != "" || component.Release != "" || component.Build != ""
@@ -284,6 +289,9 @@ func planVulnx(subjects []subject) ([]string, []bool) {
 	for i, component := range subjects {
 		if component.component.Type == record.ComponentHardware ||
 			component.component.CPE == "" || component.component.Version == "" {
+			continue
+		}
+		if _, ok := cpe.ProductKey(component.component.CPE); !ok {
 			continue
 		}
 		eligible[i] = true
