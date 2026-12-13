@@ -45,7 +45,7 @@ install -m 0755 assetcheck "$HOME/.local/bin/assetcheck"
 
 The shared `scripts/install.sh --bin-dir "$HOME/.local/bin"` does the same build, and `scripts/release.sh --snapshot` builds the local Linux archives with `SHA256SUMS`. A release archive stamps the tag so `--version` and `--describe` agree with its name.
 
-Part of the [suite](https://github.com/astr4liteEx/suite); once the first release is published, install it with `suite install assetcheck`.
+Part of the [suite](https://github.com/astr4liteEx/suite); install it with `suite install assetcheck`.
 
 > [!IMPORTANT]
 > assetcheck is developed and tested on Linux, and releases are Linux only.
